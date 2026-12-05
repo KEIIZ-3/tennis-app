@@ -1059,10 +1059,13 @@ class ShopWorkflowTests(TestCase):
         quote = self.make_quote()
         detail_url = reverse("club:shop_quote_detail", args=[quote.pk])
         create_url = reverse("club:shop_quote_create")
+        coach_url = reverse("club:shop_coach")
         self.client.force_login(self.coach)
         detail = self.client.get(detail_url)
         self.assertContains(detail, "次の見積を作成")
         self.assertContains(detail, f'href="{create_url}"')
+        self.assertContains(detail, "見積一覧へ戻る")
+        self.assertContains(detail, f'href="{coach_url}"')
         self.assertNotContains(detail, f"{create_url}?inquiry=")
         create = self.client.get(create_url)
         self.assertIsNone(create.context["form"].initial.get("customer"))
@@ -1073,7 +1076,9 @@ class ShopWorkflowTests(TestCase):
             self.assertNotIn(name, create.context["form"].fields)
 
         self.client.force_login(self.customer)
-        self.assertNotContains(self.client.get(detail_url), "次の見積を作成")
+        detail = self.client.get(detail_url)
+        self.assertNotContains(detail, "次の見積を作成")
+        self.assertNotContains(detail, "見積一覧へ戻る")
 
 
 class ShopAllocationTests(TestCase):

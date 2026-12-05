@@ -59,6 +59,7 @@
         </div>
       {% endif %}
     {% endif %}{% endif %}
+    {% if can_manage %}<a class="btn" href="{% url 'club:shop_coach' %}">見積一覧へ戻る</a>{% endif %}
   </div>
 </article>
 {% endblock %}

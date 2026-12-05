@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import timedelta
 
 from django.test import TestCase
 from django.urls import reverse
@@ -28,8 +28,12 @@ class LessonCalendarAvailabilityIdentityTests(TestCase):
         self.waiting_member = self._member("availability-waiting-member", "待機会員")
         self.other_member = self._member("availability-other-member", "別開催回会員")
         self.court = Court.objects.create(name="西猪名公園")
-        self.start_at = timezone.make_aware(datetime(2026, 11, 20, 19, 0))
-        self.end_at = timezone.make_aware(datetime(2026, 11, 20, 21, 0))
+        self.start_at = (timezone.localtime() + timedelta(days=30)).replace(
+            hour=19, minute=0, second=0, microsecond=0
+        )
+        self.end_at = self.start_at + timedelta(hours=2)
+        self.target_year = self.start_at.year
+        self.target_month = self.start_at.month
         self.availability = CoachAvailability.objects.create(
             coach=self.old_coach,
             court=self.court,
@@ -84,7 +88,7 @@ class LessonCalendarAvailabilityIdentityTests(TestCase):
             self.client.force_login(user)
         response = self.client.get(
             reverse("club:lesson_calendar"),
-            {"year": 2026, "month": 11},
+            {"year": self.target_year, "month": self.target_month},
         )
         self.assertEqual(response.status_code, 200)
         target = availability or self.availability
@@ -118,7 +122,11 @@ class LessonCalendarAvailabilityIdentityTests(TestCase):
         self.client.force_login(self.old_coach)
         member_response = self.client.get(
             reverse("club:lesson_calendar_member_list"),
-            {"availability_id": self.availability.pk, "year": 2026, "month": 11},
+            {
+                "availability_id": self.availability.pk,
+                "year": self.target_year,
+                "month": self.target_month,
+            },
         )
         self.assertEqual(member_response.status_code, 200)
         self.assertEqual(len(member_response.context["active_rows"]), item["member_count"])
@@ -154,8 +162,8 @@ class LessonCalendarAvailabilityIdentityTests(TestCase):
             {
                 "action": "cancel_waitlist",
                 "availability_id": self.availability.pk,
-                "year": 2026,
-                "month": 11,
+                "year": self.target_year,
+                "month": self.target_month,
             },
         )
         self.assertEqual(response.status_code, 302)
@@ -207,8 +215,8 @@ class LessonCalendarAvailabilityIdentityTests(TestCase):
                 "action": "reserve",
                 "availability_id": self.availability.pk,
                 "participant_key": "self",
-                "year": 2026,
-                "month": 11,
+                "year": self.target_year,
+                "month": self.target_month,
             },
         )
 
@@ -236,12 +244,16 @@ class LessonCalendarAvailabilityIdentityTests(TestCase):
         )
         Reservation.objects.bulk_create([legacy])
         month_start = self.start_at.date().replace(day=1)
+        if month_start.month == 12:
+            next_month = month_start.replace(year=month_start.year + 1, month=1)
+        else:
+            next_month = month_start.replace(month=month_start.month + 1)
         display_data = build_lesson_calendar_display_data(
             user=legacy_member,
-            target_year=2026,
-            target_month=11,
+            target_year=self.target_year,
+            target_month=self.target_month,
             month_start=month_start,
-            next_month=month_start.replace(month=12),
+            next_month=next_month,
         )
         slot_key = lesson_calendar_slot_key(
             lesson_type=legacy.lesson_type,
