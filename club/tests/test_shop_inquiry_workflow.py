@@ -1075,6 +1075,23 @@ class ShopWorkflowTests(TestCase):
         self.client.force_login(self.customer)
         self.assertNotContains(self.client.get(detail_url), "次の見積を作成")
 
+    def test_quote_list_back_link_is_management_only_for_every_status(self):
+        quote = self.make_quote()
+        detail_url = reverse("club:shop_quote_detail", args=[quote.pk])
+        coach_shop_url = reverse("club:shop_coach")
+
+        quote.status = ShopQuote.STATUS_PURCHASED
+        quote.save(update_fields=["status"])
+        self.client.force_login(self.coach)
+        detail = self.client.get(detail_url)
+        self.assertContains(detail, "見積一覧へ戻る")
+        self.assertContains(detail, f'href="{coach_shop_url}"')
+
+        self.client.force_login(self.customer)
+        detail = self.client.get(detail_url)
+        self.assertNotContains(detail, "見積一覧へ戻る")
+        self.assertNotContains(detail, f'href="{coach_shop_url}"')
+
 
 class ShopAllocationTests(TestCase):
     def setUp(self):

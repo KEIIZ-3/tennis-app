@@ -5,6 +5,7 @@
   .quote{max-width:760px;margin:auto;background:#fff;padding:22px;border-radius:14px}
   .line{border-bottom:1px solid #e2e8f0;padding:14px 0}.total{font-size:1.5rem;font-weight:800}
   .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+  .back-actions{margin-top:10px}
   @media(max-width:600px){.quote{padding:15px}.actions>*{width:100%}}
 </style>
 <article class="quote">
@@ -60,5 +61,10 @@
       {% endif %}
     {% endif %}{% endif %}
   </div>
+  {% if can_manage %}
+    <div class="actions back-actions">
+      <a class="btn" href="{% url 'club:shop_coach' %}">見積一覧へ戻る</a>
+    </div>
+  {% endif %}
 </article>
 {% endblock %}
