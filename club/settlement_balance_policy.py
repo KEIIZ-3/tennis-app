@@ -1,8 +1,10 @@
 from collections import defaultdict
-from datetime import date
+from datetime import date, datetime
+from urllib.parse import urlencode
 
 from django.contrib.auth import get_user_model
 from django.db.models import Q, Sum
+from django.urls import reverse
 from django.utils import timezone
 
 from .models import MAIN_COACH_NAMES
@@ -855,7 +857,11 @@ def _build_court_cost_policy(
                 "date": _local_datetime(reservation.start_at).date().isoformat(),
                 "start_at": reservation.start_at.isoformat(),
                 "end_at": reservation.end_at.isoformat(),
-                "court": str(getattr(reservation, "court", "") or ""),
+                "court": reservation.court_display(),
+                "lesson_type": reservation.get_lesson_type_display(),
+                "coach_names": [
+                    _display_name(coach) for coach in coaches
+                ],
                 "court_count": max(
                     int(getattr(reservation, "court_count", 1) or 1), 1
                 ),
@@ -911,6 +917,43 @@ def _build_court_cost_policy(
         "court_transfer_total": transfer["total"],
         "company_paid_total": transfer["company_paid_total"],
     }
+
+
+def _unregistered_court_cost_rows(court_policy, year, month):
+    settlement_url = (
+        f"{reverse('club:coach_admin_settlement')}?year={year}&month={month}"
+    )
+    rows = []
+    for row in sorted(
+        court_policy.get("detail_rows") or [],
+        key=lambda detail: detail.get("start_at") or "",
+    ):
+        if (
+            not row.get("reservation_id")
+            or row.get("is_finalized")
+            or _money(row.get("expected_cost")) <= 0
+        ):
+            continue
+        rows.append(
+            {
+                **row,
+                "start_at": _local_datetime(
+                    datetime.fromisoformat(row["start_at"])
+                ),
+                "end_at": _local_datetime(
+                    datetime.fromisoformat(row["end_at"])
+                ),
+                "registration_url": (
+                    f"{reverse('club:coach_expense_manage')}?"
+                    f"{urlencode({
+                        'availability_id': row['reservation_id'],
+                        'date': row['date'],
+                        'next': settlement_url,
+                    })}"
+                ),
+            }
+        )
+    return rows
 
 
 def _build_other_expense_policy(
@@ -1430,6 +1473,11 @@ def _apply_wallet_policy(result, year, month, *, performance_trace=None):
             "court_cost_expected_unregistered_total": court_policy[
                 "unmatched_expected_total"
             ],
+            "court_cost_expected_unregistered_rows": (
+                _unregistered_court_cost_rows(
+                    court_policy, year, month
+                )
+            ),
             "court_cost_registered_unused_total": court_policy[
                 "unused_registered_total"
             ],

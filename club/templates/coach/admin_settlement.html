@@ -32,6 +32,11 @@
   .notice.info{border-color:#bfdbfe;background:#eff6ff;color:#1e3a8a}
   .notice.closed{border-color:#86efac;background:#f0fdf4;color:#166534}
   .notice.danger{border-color:#fecaca;background:#fef2f2;color:#991b1b}
+  .court-warning{display:grid;gap:11px}
+  .court-warning-summary{display:flex;gap:14px;flex-wrap:wrap}
+  .court-warning-list{display:grid;gap:9px}
+  .court-warning-card{display:grid;grid-template-columns:150px 1fr auto;gap:12px;align-items:center;padding:12px;border:1px solid #fecaca;border-radius:12px;background:#fff}
+  .court-warning-date{font-size:14px;font-weight:1000}.court-warning-detail{color:#7f1d1d;font-size:12px;line-height:1.7}.court-warning-amount{font-size:17px;font-weight:1000;white-space:nowrap}
   .form-grid{display:grid;grid-template-columns:1.3fr 1fr 1fr 2fr auto;gap:9px;align-items:end}
   .coach-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
   .coach-card{padding:15px;border:1px solid #dbe3ee;border-radius:17px;background:#fff}
@@ -61,7 +66,7 @@
   .muted{color:#64748b;font-size:11px;font-weight:700}
   .danger-button{border:1px solid #fecaca;background:#fff;color:#b91c1c}.success-button{border:1px solid #86efac;background:#f0fdf4;color:#166534}
   @media(max-width:1000px){.summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.coach-grid{grid-template-columns:1fr 1fr}.form-grid{grid-template-columns:1fr 1fr}.form-grid .wide{grid-column:span 2}.payment-row{grid-template-columns:1fr 1fr}}
-  @media(max-width:768px){.wallet-page{gap:11px}.panel{padding:13px;border-radius:15px}.title{font-size:23px}.actions,.filter,.form-grid{display:grid;grid-template-columns:1fr}.actions .btn,.filter .btn,.form-grid .btn{width:100%}.summary-grid,.coach-grid{grid-template-columns:1fr}.form-grid .wide{grid-column:auto}.payment-row{display:block}.payment-row>*{margin:6px 0}.summary-value{font-size:21px}}
+  @media(max-width:768px){.wallet-page{gap:11px}.panel{padding:13px;border-radius:15px}.title{font-size:23px}.actions,.filter,.form-grid{display:grid;grid-template-columns:1fr}.actions .btn,.filter .btn,.form-grid .btn{width:100%}.summary-grid,.coach-grid{grid-template-columns:1fr}.form-grid .wide{grid-column:auto}.payment-row{display:block}.payment-row>*{margin:6px 0}.summary-value{font-size:21px}.court-warning-card{grid-template-columns:1fr}.court-warning-card .btn{width:100%}}
 </style>
 
 <div class="wallet-page">
@@ -108,7 +113,19 @@
   {% endif %}
 
   {% if court_cost_expected_unregistered_total %}
-    <div class="notice danger">実施済みレッスンに対する未登録コート代見込が {{ court_cost_expected_unregistered_total }}円あります。月締め前に経費画面で対象レッスンと支払者を登録してください。</div>
+    <section class="notice danger court-warning" role="alert">
+      <div>実施済みレッスンに対する未登録コート代があります。月締め前に対象レッスンと支払者を登録してください。</div>
+      <div class="court-warning-summary"><strong>対象 {{ court_cost_expected_unregistered_rows|length }}件</strong><strong>見込合計 {{ court_cost_expected_unregistered_total }}円</strong></div>
+      <div class="court-warning-list">
+        {% for row in court_cost_expected_unregistered_rows %}
+          <article class="court-warning-card">
+            <div class="court-warning-date">{{ row.start_at|date:"Y/m/d（D）" }}<br>{{ row.start_at|date:"H:i" }}〜{{ row.end_at|date:"H:i" }}</div>
+            <div class="court-warning-detail">コート：{{ row.court }}<br>レッスン種別：{{ row.lesson_type }}<br>担当コーチ：{{ row.coach_names|join:" / " }}</div>
+            <div><div class="court-warning-amount">{{ row.expected_cost }}円</div>{% if not is_month_closed %}<a href="{{ row.registration_url }}" class="btn danger-button">コート代・支払元を登録</a>{% else %}<span class="muted">締め済み</span>{% endif %}</div>
+          </article>
+        {% endfor %}
+      </div>
+    </section>
   {% endif %}
 
   {% if court_cost_registered_unused_total %}

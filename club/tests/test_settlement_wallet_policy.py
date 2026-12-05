@@ -22,6 +22,7 @@ from club.settlement_balance_policy import (
     _reimbursement_balance_carry_in_by_coach,
     _salary_balance_carry_in_by_coach,
     _unpaid_salary_carry_in_by_coach,
+    _unregistered_court_cost_rows,
 )
 from club.settlement_service import matching_active_payment
 from club.settlement_coach_calculation import canonical_settlement_balance
@@ -1246,6 +1247,62 @@ class SettlementWalletCourtCostTests(TestCase):
 
 
 class SettlementPaymentMeaningDisplayTests(TestCase):
+    def test_unregistered_court_cost_rows_use_canonical_details_and_month_url(self):
+        later = timezone.make_aware(datetime(2026, 9, 12, 11, 0))
+        earlier = timezone.make_aware(datetime(2026, 9, 3, 9, 0))
+        policy = {
+            "unmatched_expected_total": 5800,
+            "detail_rows": [
+                {
+                    "reservation_id": 12,
+                    "date": "2026-09-12",
+                    "start_at": later.isoformat(),
+                    "end_at": later.replace(hour=13).isoformat(),
+                    "court": "Bコート",
+                    "lesson_type": "グループ",
+                    "coach_names": ["担当B"],
+                    "expected_cost": 3400,
+                    "is_finalized": False,
+                },
+                {
+                    "reservation_id": 3,
+                    "date": "2026-09-03",
+                    "start_at": earlier.isoformat(),
+                    "end_at": earlier.replace(hour=11).isoformat(),
+                    "court": "Aコート",
+                    "lesson_type": "一般",
+                    "coach_names": ["担当A"],
+                    "expected_cost": 2400,
+                    "is_finalized": False,
+                },
+                {
+                    "reservation_id": 20,
+                    "expected_cost": 1000,
+                    "is_finalized": True,
+                    "start_at": "2026-09-20T09:00:00+09:00",
+                },
+            ],
+        }
+
+        rows = _unregistered_court_cost_rows(policy, 2026, 9)
+
+        self.assertEqual([row["reservation_id"] for row in rows], [3, 12])
+        self.assertEqual(sum(row["expected_cost"] for row in rows), 5800)
+        self.assertEqual(rows[0]["court"], "Aコート")
+        self.assertEqual(rows[0]["lesson_type"], "一般")
+        self.assertEqual(rows[0]["coach_names"], ["担当A"])
+        self.assertIn("availability_id=3", rows[0]["registration_url"])
+        self.assertIn("date=2026-09-03", rows[0]["registration_url"])
+        self.assertIn("year%3D2026%26month%3D9", rows[0]["registration_url"])
+
+    def test_admin_settlement_has_unregistered_court_cost_cards(self):
+        source = get_template("coach/admin_settlement.html").template.source
+
+        self.assertIn("court_cost_expected_unregistered_rows|length", source)
+        self.assertIn("row.expected_cost", source)
+        self.assertIn("row.registration_url", source)
+        self.assertIn("{% if not is_month_closed %}", source)
+
     def test_admin_settlement_displays_canonical_settlement_balance(self):
         source = get_template("coach/admin_settlement.html").template.source
 
