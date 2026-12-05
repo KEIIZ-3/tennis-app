@@ -1,11 +1,14 @@
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from django.contrib.auth import get_user_model
 from django.template.loader import get_template
 from django.test import TestCase
+from django.urls import reverse
 from django.utils import timezone
+
+from club.models import CoachAvailability, Court, Reservation
 
 from club.settlement_balance_policy import (
     _apply_wallet_policy,
@@ -1255,6 +1258,7 @@ class SettlementPaymentMeaningDisplayTests(TestCase):
             "detail_rows": [
                 {
                     "reservation_id": 12,
+                    "availability_id": 112,
                     "date": "2026-09-12",
                     "start_at": later.isoformat(),
                     "end_at": later.replace(hour=13).isoformat(),
@@ -1266,6 +1270,7 @@ class SettlementPaymentMeaningDisplayTests(TestCase):
                 },
                 {
                     "reservation_id": 3,
+                    "availability_id": 103,
                     "date": "2026-09-03",
                     "start_at": earlier.isoformat(),
                     "end_at": earlier.replace(hour=11).isoformat(),
@@ -1291,7 +1296,8 @@ class SettlementPaymentMeaningDisplayTests(TestCase):
         self.assertEqual(rows[0]["court"], "Aコート")
         self.assertEqual(rows[0]["lesson_type"], "一般")
         self.assertEqual(rows[0]["coach_names"], ["担当A"])
-        self.assertIn("availability_id=3", rows[0]["registration_url"])
+        self.assertIn("availability_id=103", rows[0]["registration_url"])
+        self.assertNotIn("availability_id=3&", rows[0]["registration_url"])
         self.assertIn("date=2026-09-03", rows[0]["registration_url"])
         self.assertIn("year%3D2026%26month%3D9", rows[0]["registration_url"])
 
@@ -1301,7 +1307,113 @@ class SettlementPaymentMeaningDisplayTests(TestCase):
         self.assertIn("court_cost_expected_unregistered_rows|length", source)
         self.assertIn("row.expected_cost", source)
         self.assertIn("row.registration_url", source)
-        self.assertIn("{% if not is_month_closed %}", source)
+        self.assertIn("開催枠の確認が必要", source)
+
+    def test_unresolved_occurrence_keeps_detail_without_registration_url(self):
+        start = timezone.make_aware(datetime(2026, 9, 3, 9, 0))
+        rows = _unregistered_court_cost_rows(
+            {
+                "detail_rows": [{
+                    "reservation_id": 3,
+                    "availability_id": None,
+                    "date": "2026-09-03",
+                    "start_at": start.isoformat(),
+                    "end_at": (start + timedelta(hours=2)).isoformat(),
+                    "expected_cost": 2400,
+                    "is_finalized": False,
+                }],
+            },
+            2026,
+            9,
+        )
+
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["registration_url"], "")
+
+
+class SettlementCourtCostNavigationTests(TestCase):
+    def setUp(self):
+        User = get_user_model()
+        self.admin = User.objects.create_user(
+            username="settlement-court-admin",
+            password="unused",
+            role=User.ROLE_COACH,
+            is_staff=True,
+        )
+        self.coach = User.objects.create_user(
+            username="settlement-court-coach",
+            password="unused",
+            role=User.ROLE_COACH,
+        )
+        self.court = Court.objects.create(
+            name="精算遷移テストコート",
+            is_active=True,
+        )
+        start = timezone.make_aware(datetime(2026, 12, 12, 10, 0))
+        self.availability = CoachAvailability.objects.create(
+            coach=self.coach,
+            court=self.court,
+            lesson_type=Reservation.LESSON_PRIVATE,
+            target_level=self.coach.LEVEL_BEGINNER,
+            start_at=start,
+            end_at=start + timedelta(hours=1),
+            capacity=1,
+        )
+        self.client.force_login(self.admin)
+
+    def _registration_row(self, reservation_id):
+        start = self.availability.start_at
+        return _unregistered_court_cost_rows(
+            {
+                "detail_rows": [{
+                    "reservation_id": reservation_id,
+                    "availability_id": self.availability.pk,
+                    "date": timezone.localtime(start).date().isoformat(),
+                    "start_at": start.isoformat(),
+                    "end_at": self.availability.end_at.isoformat(),
+                    "expected_cost": 900,
+                    "is_finalized": False,
+                }],
+            },
+            2026,
+            12,
+        )[0]
+
+    def test_registration_url_gets_the_linked_occurrence_not_reservation_pk(self):
+        unrelated = CoachAvailability.objects.create(
+            coach=self.coach,
+            court=self.court,
+            lesson_type=Reservation.LESSON_PRIVATE,
+            target_level=self.coach.LEVEL_BEGINNER,
+            start_at=self.availability.start_at + timedelta(days=1),
+            end_at=self.availability.end_at + timedelta(days=1),
+            capacity=1,
+        )
+        row = self._registration_row(unrelated.pk)
+
+        response = self.client.get(row["registration_url"])
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["availability"].pk, self.availability.pk)
+        self.assertNotEqual(response.context["availability"].pk, unrelated.pk)
+
+    @patch("club.settlement_service.recalculate_monthly_settlement_chain")
+    def test_registration_post_returns_to_original_settlement_month(self, recalculate):
+        row = self._registration_row(999999)
+
+        response = self.client.post(row["registration_url"], {
+            "action": "create_court_transfer",
+            "availability_id": self.availability.pk,
+            "payer_coach_id": "company_wallet",
+            "amount": "900",
+            "next": f"{reverse('club:coach_admin_settlement')}?year=2026&month=12",
+        })
+
+        self.assertRedirects(
+            response,
+            f"{reverse('club:coach_admin_settlement')}?year=2026&month=12",
+            fetch_redirect_response=False,
+        )
 
     def test_admin_settlement_displays_canonical_settlement_balance(self):
         source = get_template("coach/admin_settlement.html").template.source

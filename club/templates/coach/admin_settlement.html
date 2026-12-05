@@ -121,7 +121,7 @@
           <article class="court-warning-card">
             <div class="court-warning-date">{{ row.start_at|date:"Y/m/d（D）" }}<br>{{ row.start_at|date:"H:i" }}〜{{ row.end_at|date:"H:i" }}</div>
             <div class="court-warning-detail">コート：{{ row.court }}<br>レッスン種別：{{ row.lesson_type }}<br>担当コーチ：{{ row.coach_names|join:" / " }}</div>
-            <div><div class="court-warning-amount">{{ row.expected_cost }}円</div>{% if not is_month_closed %}<a href="{{ row.registration_url }}" class="btn danger-button">コート代・支払元を登録</a>{% else %}<span class="muted">締め済み</span>{% endif %}</div>
+            <div><div class="court-warning-amount">{{ row.expected_cost }}円</div>{% if is_month_closed %}<span class="muted">締め済み</span>{% elif row.registration_url %}<a href="{{ row.registration_url }}" class="btn danger-button">コート代・支払元を登録</a>{% else %}<span class="muted">開催枠の確認が必要</span>{% endif %}</div>
           </article>
         {% endfor %}
       </div>
