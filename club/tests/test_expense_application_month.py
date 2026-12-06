@@ -190,6 +190,60 @@ class ExpenseApplicationMonthTests(TestCase):
         self.assertEqual(excluded.context["history_filtered_count"], 2)
         self.assertEqual(excluded.context["history_filtered_total"], 500)
 
+    @patch("club.views.timezone.localdate", return_value=date(2026, 9, 8))
+    def test_dashboard_uses_filtered_accounting_rows_for_every_chart(self, _localdate):
+        second_coach = get_user_model().objects.create_user(
+            username="dashboard-coach", full_name="集計 花子", role="coach"
+        )
+        self.create_expense(
+            expense_date=date(2025, 12, 10), amount=1000,
+            category=CoachExpense.CATEGORY_OTHER, created_by=self.coach,
+        )
+        self.create_expense(
+            expense_date=date(2025, 12, 11), amount=9000,
+            category=CoachExpense.CATEGORY_COURT, created_by=self.coach,
+        )
+        self.create_expense(
+            expense_date=date(2026, 1, 10), amount=3000,
+            category=CoachExpense.CATEGORY_SERVER, created_by=self.coach,
+        )
+        self.create_expense(
+            expense_date=date(2026, 1, 11), amount=2000,
+            category=CoachExpense.CATEGORY_SERVER, created_by=second_coach,
+        )
+        self.client.force_login(self.admin)
+
+        response = self.client.get(self.url, {
+            "category_mode": "exclude",
+            "categories": CoachExpense.CATEGORY_COURT,
+        })
+
+        self.assertEqual(response.context["history_filtered_total"], 6000)
+        self.assertEqual(response.context["dashboard_expense_count"], 3)
+        self.assertEqual(response.context["dashboard_average_amount"], 2000)
+        self.assertEqual(response.context["dashboard_top_category"]["value"], CoachExpense.CATEGORY_SERVER)
+        self.assertEqual(response.context["dashboard_top_category"]["ratio"], 83.3)
+        self.assertEqual(
+            [(row["month"], row["total"]) for row in response.context["dashboard_month_rows"]],
+            [(date(2025, 12, 1), 1000), (date(2026, 1, 1), 5000)],
+        )
+        self.assertEqual(
+            [row["amount"] for row in response.context["dashboard_registrant_rows"]],
+            [4000, 2000],
+        )
+
+    def test_dashboard_zero_result_has_safe_empty_values(self):
+        self.client.force_login(self.admin)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.context["dashboard_expense_count"], 0)
+        self.assertEqual(response.context["dashboard_average_amount"], 0)
+        self.assertIsNone(response.context["dashboard_top_category"])
+        self.assertEqual(response.context["dashboard_category_rows"], [])
+        self.assertEqual(response.context["dashboard_month_rows"], [])
+        self.assertNotContains(response, "NaN")
+
     def test_empty_and_invalid_new_category_filters_show_all(self):
         self.create_expense(
             expense_date=date(2026, 9, 10), amount=100,
@@ -368,6 +422,8 @@ class ExpenseApplicationMonthTests(TestCase):
         month_group = response.context["expense_month_groups"][0]
 
         self.assertEqual(month_group["total"], 0)
+        self.assertEqual(response.context["dashboard_expense_count"], 1)
+        self.assertEqual(response.context["dashboard_registrant_rows"][0]["amount"], 0)
         self.assertContains(response, "登録者なし")
         self.assertContains(response, "取消済み")
         self.assertContains(response, "desktop-table-area")
