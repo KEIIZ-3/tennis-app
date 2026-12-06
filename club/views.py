@@ -5975,6 +5975,94 @@ def coach_expense_manage(request):
     ]
     selected_category_labels = [category_labels[value] for value in selected_history_categories]
 
+    category_colors = {
+        value: color
+        for (value, _label), color in zip(
+            category_choices,
+            ("#2563eb", "#16a34a", "#f59e0b", "#8b5cf6", "#ef4444", "#0891b2", "#64748b"),
+        )
+    }
+    dashboard_category_rows = []
+    for value, label in category_choices:
+        amount = sum(
+            int(row["expense"].amount or 0)
+            for row in filtered_accounting_rows
+            if row["expense"].category == value
+        )
+        if amount:
+            dashboard_category_rows.append({
+                "value": value,
+                "label": label,
+                "amount": amount,
+                "ratio": round(amount * 100 / history_filtered_total, 1) if history_filtered_total else 0,
+                "color": category_colors[value],
+            })
+    dashboard_category_rows.sort(key=lambda row: (-row["amount"], row["label"]))
+
+    dashboard_expense_count = len(filtered_accounting_rows)
+    dashboard_average_amount = (
+        round(history_filtered_total / dashboard_expense_count)
+        if dashboard_expense_count
+        else 0
+    )
+    dashboard_top_category = dashboard_category_rows[0] if dashboard_category_rows else None
+
+    dashboard_month_rows = []
+    for application_month in sorted({row["application_month"] for row in filtered_accounting_rows}):
+        segments = []
+        month_total = 0
+        for value, label in category_choices:
+            amount = sum(
+                int(row["expense"].amount or 0)
+                for row in filtered_accounting_rows
+                if row["application_month"] == application_month
+                and row["expense"].category == value
+            )
+            if amount:
+                segments.append({
+                    "label": label,
+                    "amount": amount,
+                    "color": category_colors[value],
+                })
+                month_total += amount
+        dashboard_month_rows.append({
+            "month": application_month,
+            "label": f"{application_month.year}年{application_month.month}月",
+            "total": month_total,
+            "segments": segments,
+        })
+
+    dashboard_registrant_ids = {
+        row["expense"].created_by_id for row in filtered_accounting_rows
+    }
+    dashboard_registrant_rows = sorted(
+        (
+            {
+                "label": (
+                    _display_name(registrants[registrant_id])
+                    if registrant_id is not None
+                    else "登録者なし"
+                ),
+                "amount": sum(
+                    int(row["expense"].amount or 0)
+                    for row in filtered_accounting_rows
+                    if row["expense"].created_by_id == registrant_id
+                ),
+            }
+            for registrant_id in dashboard_registrant_ids
+        ),
+        key=lambda row: (-row["amount"], row["label"]),
+    )
+    dashboard_max_month_amount = max(
+        (row["total"] for row in dashboard_month_rows), default=0
+    )
+    dashboard_max_registrant_amount = max(
+        (row["amount"] for row in dashboard_registrant_rows), default=0
+    )
+    dashboard_max_category_amount = max(
+        (row["amount"] for row in dashboard_category_rows), default=0
+    )
+
     current_month_meta_rows = rows_by_month[month_start]
     current_month_accounting_rows = [
         row for row in current_month_meta_rows
@@ -6038,6 +6126,15 @@ def coach_expense_manage(request):
             "history_filtered_total": history_filtered_total,
             "history_category_subtotals": history_category_subtotals,
             "history_registrant_subtotals": history_registrant_subtotals,
+            "dashboard_expense_count": dashboard_expense_count,
+            "dashboard_average_amount": dashboard_average_amount,
+            "dashboard_top_category": dashboard_top_category,
+            "dashboard_category_rows": dashboard_category_rows,
+            "dashboard_month_rows": dashboard_month_rows,
+            "dashboard_registrant_rows": dashboard_registrant_rows,
+            "dashboard_max_month_amount": dashboard_max_month_amount,
+            "dashboard_max_registrant_amount": dashboard_max_registrant_amount,
+            "dashboard_max_category_amount": dashboard_max_category_amount,
             "expense_type_choices": EXPENSE_TYPE_CHOICES,
             "expense_receipt_choices": EXPENSE_RECEIPT_CHOICES,
             "expense_receipt_check_choices": EXPENSE_RECEIPT_CHECK_CHOICES,

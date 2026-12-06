@@ -249,10 +249,76 @@
     background:#f8fafc;
   }
 
+  .dashboard-kpis{
+    display:grid;
+    grid-template-columns:repeat(4, minmax(0, 1fr));
+    gap:12px;
+    margin:16px 0;
+  }
+
+  .dashboard-kpi{
+    min-width:0;
+    padding:18px;
+    border:1px solid #dbeafe;
+    border-radius:16px;
+    background:linear-gradient(145deg, #fff, #f8fbff);
+    box-shadow:0 8px 22px rgba(15, 23, 42, .05);
+  }
+
+  .dashboard-kpi-value{
+    margin-top:7px;
+    color:#0f172a;
+    font-size:clamp(21px, 2.2vw, 30px);
+    font-weight:900;
+    line-height:1.2;
+    overflow-wrap:anywhere;
+  }
+
+  .dashboard-grid{
+    display:grid;
+    grid-template-columns:repeat(2, minmax(0, 1fr));
+    gap:14px;
+    margin:16px 0 22px;
+  }
+
+  .dashboard-chart{
+    min-width:0;
+    padding:16px;
+    border:1px solid var(--line);
+    border-radius:16px;
+    background:#fff;
+  }
+
+  .dashboard-chart h3{margin:0 0 14px;font-size:17px}
+  .donut-layout{display:grid;grid-template-columns:180px minmax(0, 1fr);align-items:center;gap:18px}
+  .donut{position:relative;width:180px;aspect-ratio:1;border-radius:50%;background:#e2e8f0}
+  .donut::after{content:"";position:absolute;inset:31%;border-radius:50%;background:#fff}
+  .donut-center{position:absolute;z-index:1;inset:31%;display:grid;place-content:center;text-align:center;font-weight:900;font-size:14px}
+  .donut-center strong{display:block;font-size:18px}
+  .chart-legend,.bar-chart{display:grid;gap:10px;min-width:0}
+  .legend-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:7px;align-items:center;font-size:13px}
+  .legend-swatch{width:11px;height:11px;border-radius:3px}
+  .legend-amount{font-weight:800;white-space:nowrap}
+  .bar-row{display:grid;grid-template-columns:minmax(76px, 120px) minmax(0, 1fr) auto;gap:9px;align-items:center;font-size:13px}
+  .bar-label{overflow-wrap:anywhere;font-weight:800}
+  .bar-track{height:18px;border-radius:999px;background:#eef2f7;overflow:hidden}
+  .bar-fill{height:100%;min-width:0;border-radius:999px;background:#2563eb}
+  .stacked-chart{display:flex;align-items:flex-end;gap:10px;min-height:230px;padding-top:14px}
+  .stacked-column{display:grid;grid-template-rows:22px 180px auto;gap:5px;flex:1;min-width:48px;text-align:center;font-size:11px}
+  .stacked-total{font-weight:800;white-space:nowrap}
+  .stacked-track{display:flex;flex-direction:column-reverse;align-self:end;width:100%;height:180px;border-radius:8px 8px 3px 3px;background:#eef2f7;overflow:hidden}
+  .stacked-segment{width:100%;min-height:0}
+  .stacked-label{line-height:1.25}
+  .dashboard-empty{padding:28px 12px;text-align:center;color:var(--muted);background:#f8fafc;border-radius:12px}
+  .dashboard-scope{margin:0;color:var(--muted);font-size:12px}
+
   @media (max-width: 900px){
     .summary-grid{
       grid-template-columns:1fr;
     }
+
+    .dashboard-kpis{grid-template-columns:repeat(2, minmax(0, 1fr))}
+    .dashboard-grid{grid-template-columns:1fr}
   }
 
   @media (max-width: 768px){
@@ -314,6 +380,14 @@
     .history-result-summary{
       grid-template-columns:1fr;
     }
+
+    .dashboard-kpis{grid-template-columns:1fr}
+    .donut-layout{grid-template-columns:1fr;justify-items:center}
+    .chart-legend{width:100%}
+    .bar-row{grid-template-columns:minmax(70px, 92px) minmax(0, 1fr);gap:7px}
+    .bar-row .legend-amount{grid-column:2;text-align:right}
+    .stacked-chart{overflow:hidden;gap:5px}
+    .stacked-column{min-width:0}
   }
 </style>
 
@@ -504,34 +578,8 @@
 </div>
 
 <div class="card">
-  <h2 class="card-title">カテゴリ別集計</h2>
-
-  {% if category_rows %}
-    <div style="overflow-x:auto;">
-      <table>
-        <thead>
-          <tr>
-            <th>カテゴリ</th>
-            <th>金額</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for row in category_rows %}
-            <tr>
-              <td>{{ row.label }}</td>
-              <td>{{ row.amount }}円</td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  {% else %}
-    <p class="muted" style="margin:0;">今月の通常経費はまだ登録されていません。</p>
-  {% endif %}
-</div>
-
-<div class="card">
-  <h2 class="card-title">適用月別の経費履歴</h2>
+  <h2 class="card-title">経費ダッシュボード</h2>
+  <p class="dashboard-scope">KPI・グラフ・明細はすべて同じ絞り込み条件の通常経費を集計しています。</p>
 
   <form method="get">
     <div class="history-filter">
@@ -591,24 +639,80 @@
     カテゴリ: {% if selected_category_mode == "all" %}すべて{% elif selected_category_mode == "include" %}含む{% else %}含まない{% endif %}{% if selected_category_labels %}（{{ selected_category_labels|join:"、" }}）{% endif %}
   </div>
 
-  <div class="history-result-summary">
-    <div><span class="summary-label">表示件数</span><div><strong>{{ history_filtered_count }}件</strong></div></div>
-    <div><span class="summary-label">絞り込み後の合計</span><div><strong>{{ history_filtered_total }}円</strong></div></div>
-    <div><span class="summary-label">集計対象</span><div><strong>通常経費のみ</strong></div></div>
+  <section class="dashboard-kpis" aria-label="経費KPI">
+    <div class="dashboard-kpi">
+      <div class="summary-label">絞り込み後の経費合計</div>
+      <div class="dashboard-kpi-value"><span data-yen="{{ history_filtered_total }}">{{ history_filtered_total }}</span>円</div>
+    </div>
+    <div class="dashboard-kpi">
+      <div class="summary-label">経費件数</div>
+      <div class="dashboard-kpi-value">{{ dashboard_expense_count }}件</div>
+    </div>
+    <div class="dashboard-kpi">
+      <div class="summary-label">1件あたりの平均経費</div>
+      <div class="dashboard-kpi-value"><span data-yen="{{ dashboard_average_amount }}">{{ dashboard_average_amount }}</span>円</div>
+    </div>
+    <div class="dashboard-kpi">
+      <div class="summary-label">最多支出カテゴリ</div>
+      <div class="dashboard-kpi-value">{% if dashboard_top_category %}{{ dashboard_top_category.label }}{% else %}-{% endif %}</div>
+      <p class="dashboard-scope">{% if dashboard_top_category %}<span data-yen="{{ dashboard_top_category.amount }}">{{ dashboard_top_category.amount }}</span>円 / {{ dashboard_top_category.ratio }}%{% else %}0円 / 0%{% endif %}</p>
+    </div>
+  </section>
+
+  <div class="dashboard-grid">
+    <section class="dashboard-chart">
+      <h3>カテゴリ別構成</h3>
+      {% if dashboard_category_rows %}
+        <div class="donut-layout">
+          <div class="donut" data-donut>
+            <div class="donut-center"><span>経費合計</span><strong><span data-yen="{{ history_filtered_total }}">{{ history_filtered_total }}</span>円</strong></div>
+          </div>
+          <div class="chart-legend">
+            {% for row in dashboard_category_rows %}
+              <div class="legend-row" data-chart-amount="{{ row.amount }}" data-chart-color="{{ row.color }}">
+                <span class="legend-swatch" style="background:{{ row.color }}"></span>
+                <span>{{ row.label }}（{{ row.ratio }}%）</span>
+                <span class="legend-amount"><span data-yen="{{ row.amount }}">{{ row.amount }}</span>円</span>
+              </div>
+            {% endfor %}
+          </div>
+        </div>
+      {% else %}<div class="dashboard-empty">条件に一致する通常経費はありません。</div>{% endif %}
+    </section>
+
+    <section class="dashboard-chart">
+      <h3>月別経費推移</h3>
+      {% if dashboard_month_rows %}
+        <div class="stacked-chart" data-stacked-max="{{ dashboard_max_month_amount }}">
+          {% for month in dashboard_month_rows %}
+            <div class="stacked-column">
+              <div class="stacked-total"><span data-yen="{{ month.total }}">{{ month.total }}</span>円</div>
+              <div class="stacked-track">
+                {% for segment in month.segments %}<span class="stacked-segment" data-chart-amount="{{ segment.amount }}" style="background:{{ segment.color }}" title="{{ segment.label }}: {{ segment.amount }}円"></span>{% endfor %}
+              </div>
+              <div class="stacked-label">{{ month.label }}</div>
+            </div>
+          {% endfor %}
+        </div>
+      {% else %}<div class="dashboard-empty">条件に一致する通常経費はありません。</div>{% endif %}
+    </section>
+
+    <section class="dashboard-chart">
+      <h3>登録者別経費比較</h3>
+      {% if dashboard_registrant_rows %}<div class="bar-chart" data-bar-max="{{ dashboard_max_registrant_amount }}">
+        {% for row in dashboard_registrant_rows %}<div class="bar-row"><span class="bar-label">{{ row.label }}</span><span class="bar-track"><span class="bar-fill" data-chart-amount="{{ row.amount }}"></span></span><span class="legend-amount"><span data-yen="{{ row.amount }}">{{ row.amount }}</span>円</span></div>{% endfor %}
+      </div>{% else %}<div class="dashboard-empty">条件に一致する通常経費はありません。</div>{% endif %}
+    </section>
+
+    <section class="dashboard-chart">
+      <h3>カテゴリ別支出比較</h3>
+      {% if dashboard_category_rows %}<div class="bar-chart" data-bar-max="{{ dashboard_max_category_amount }}">
+        {% for row in dashboard_category_rows %}<div class="bar-row"><span class="bar-label">{{ row.label }}</span><span class="bar-track"><span class="bar-fill" data-chart-amount="{{ row.amount }}" style="background:{{ row.color }}"></span></span><span class="legend-amount"><span data-yen="{{ row.amount }}">{{ row.amount }}</span>円</span></div>{% endfor %}
+      </div>{% else %}<div class="dashboard-empty">条件に一致する通常経費はありません。</div>{% endif %}
+    </section>
   </div>
 
-  {% if history_filtered_count %}
-    <div class="history-result-summary">
-      <div>
-        <strong>カテゴリ別小計</strong>
-        {% for row in history_category_subtotals %}<div>{{ row.label }}: {{ row.amount }}円</div>{% endfor %}
-      </div>
-      <div>
-        <strong>登録者別小計</strong>
-        {% for row in history_registrant_subtotals %}<div>{{ row.label }}: {{ row.amount }}円</div>{% endfor %}
-      </div>
-    </div>
-  {% endif %}
+  <h2 class="card-title">経費明細</h2>
 
   {% for group in expense_month_groups %}
     <details class="history-group" open>
@@ -866,6 +970,42 @@
     }
     category.addEventListener("change", syncBallPeriod);
     syncBallPeriod();
+
+    document.querySelectorAll("[data-yen]").forEach(function (element) {
+      const amount = Number(element.dataset.yen || 0);
+      element.textContent = Number.isFinite(amount) ? amount.toLocaleString("ja-JP") : "0";
+    });
+
+    document.querySelectorAll("[data-bar-max]").forEach(function (chart) {
+      const maximum = Number(chart.dataset.barMax || 0);
+      chart.querySelectorAll(".bar-fill[data-chart-amount]").forEach(function (bar) {
+        const amount = Number(bar.dataset.chartAmount || 0);
+        bar.style.width = maximum > 0 ? ((amount / maximum) * 100) + "%" : "0";
+      });
+    });
+
+    document.querySelectorAll("[data-stacked-max]").forEach(function (chart) {
+      const maximum = Number(chart.dataset.stackedMax || 0);
+      chart.querySelectorAll(".stacked-segment[data-chart-amount]").forEach(function (segment) {
+        const amount = Number(segment.dataset.chartAmount || 0);
+        segment.style.height = maximum > 0 ? ((amount / maximum) * 100) + "%" : "0";
+      });
+    });
+
+    document.querySelectorAll("[data-donut]").forEach(function (donut) {
+      const rows = donut.parentElement.querySelectorAll("[data-chart-amount][data-chart-color]");
+      const total = Array.from(rows).reduce(function (sum, row) {
+        return sum + Number(row.dataset.chartAmount || 0);
+      }, 0);
+      let start = 0;
+      const stops = Array.from(rows).map(function (row) {
+        const end = total > 0 ? start + (Number(row.dataset.chartAmount || 0) / total * 100) : start;
+        const stop = row.dataset.chartColor + " " + start + "% " + end + "%";
+        start = end;
+        return stop;
+      });
+      donut.style.background = stops.length ? "conic-gradient(" + stops.join(",") + ")" : "#e2e8f0";
+    });
   })();
 </script>
 
