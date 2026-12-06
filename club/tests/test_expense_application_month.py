@@ -115,7 +115,7 @@ class ExpenseApplicationMonthTests(TestCase):
         )
 
     @patch("club.views.timezone.localdate", return_value=date(2026, 9, 8))
-    def test_category_filter_keeps_three_months_and_does_not_filter_summary(self, _localdate):
+    def test_legacy_category_filter_omits_empty_months_and_does_not_filter_top_summary(self, _localdate):
         self.create_expense(expense_date=date(2026, 8, 20), amount=5000,
                             category=CoachExpense.CATEGORY_BALL,
                             start=date(2026, 8, 1), end=date(2026, 8, 1))
@@ -129,20 +129,110 @@ class ExpenseApplicationMonthTests(TestCase):
         response = self.client.get(self.url, {"category": CoachExpense.CATEGORY_BALL})
         groups = response.context["expense_month_groups"]
 
-        self.assertEqual(len(groups), 3)
-        self.assertEqual([group["total"] for group in groups], [3000, 0, 5000])
-        self.assertEqual([len(group["category_groups"]) for group in groups], [1, 0, 1])
+        self.assertEqual(len(groups), 2)
+        self.assertEqual([group["total"] for group in groups], [3000, 5000])
+        self.assertEqual([len(group["category_groups"]) for group in groups], [1, 1])
         self.assertEqual(response.context["selected_history_category"], CoachExpense.CATEGORY_BALL)
-        self.assertEqual(groups[1]["total_label"], "ボール費用合計")
+        self.assertEqual(response.context["selected_category_mode"], "include")
+        self.assertEqual(response.context["selected_history_categories"], [CoachExpense.CATEGORY_BALL])
         self.assertEqual(response.context["current_month_total"], 2000)
-        self.assertContains(response, '<option value="ball" selected>ボール費用</option>', html=True)
-        self.assertContains(response, "この月のボール費用はありません。")
+        self.assertContains(response, 'name="categories" value="ball" checked', html=False)
 
         court_response = self.client.get(self.url, {"category": CoachExpense.CATEGORY_COURT})
         self.assertEqual(
             [group["total"] for group in court_response.context["expense_month_groups"]],
-            [0, 2000, 0],
+            [2000],
         )
+
+    @patch("club.views.timezone.localdate", return_value=date(2026, 9, 8))
+    def test_multiple_include_and_exclude_filters_with_aggregate_subtotals(self, _localdate):
+        second_coach = get_user_model().objects.create_user(
+            username="filter-coach", full_name="絞込 太郎", role="coach"
+        )
+        self.create_expense(
+            expense_date=date(2026, 9, 10), amount=100,
+            category=CoachExpense.CATEGORY_COURT, created_by=self.coach,
+        )
+        self.create_expense(
+            expense_date=date(2026, 9, 11), amount=200,
+            category=CoachExpense.CATEGORY_SERVER, created_by=self.coach,
+        )
+        self.create_expense(
+            expense_date=date(2026, 8, 12), amount=300,
+            category=CoachExpense.CATEGORY_OTHER, created_by=second_coach,
+        )
+        self.create_expense(
+            expense_date=date(2026, 8, 13), amount=400,
+            category=CoachExpense.CATEGORY_BALL, created_by=second_coach,
+            start=date(2026, 8, 1), end=date(2026, 8, 1),
+        )
+        self.client.force_login(self.admin)
+
+        included = self.client.get(self.url, {
+            "category_mode": "include",
+            "categories": [CoachExpense.CATEGORY_SERVER, CoachExpense.CATEGORY_OTHER],
+        })
+        self.assertEqual(included.context["history_filtered_count"], 2)
+        self.assertEqual(included.context["history_filtered_total"], 500)
+        self.assertEqual(
+            [row["amount"] for row in included.context["history_category_subtotals"]],
+            [200, 300],
+        )
+        self.assertEqual(
+            [row["amount"] for row in included.context["history_registrant_subtotals"]],
+            [200, 300],
+        )
+
+        excluded = self.client.get(self.url, {
+            "category_mode": "exclude",
+            "categories": [CoachExpense.CATEGORY_COURT, CoachExpense.CATEGORY_BALL],
+        })
+        self.assertEqual(excluded.context["history_filtered_count"], 2)
+        self.assertEqual(excluded.context["history_filtered_total"], 500)
+
+    def test_empty_and_invalid_new_category_filters_show_all(self):
+        self.create_expense(
+            expense_date=date(2026, 9, 10), amount=100,
+            category=CoachExpense.CATEGORY_COURT,
+        )
+        self.create_expense(
+            expense_date=date(2026, 9, 11), amount=200,
+            category=CoachExpense.CATEGORY_OTHER,
+        )
+        self.client.force_login(self.admin)
+
+        for params in (
+            {"category_mode": "include"},
+            {"category_mode": "exclude", "categories": "invalid"},
+            {"category_mode": "invalid", "categories": CoachExpense.CATEGORY_COURT},
+        ):
+            with self.subTest(params=params):
+                response = self.client.get(self.url, params)
+                self.assertEqual(response.context["selected_category_mode"], "all")
+                self.assertEqual(response.context["history_filtered_count"], 2)
+
+    def test_no_match_message_and_update_redirect_preserve_filters(self):
+        expense = self.create_expense(
+            expense_date=date(2026, 9, 10), amount=100,
+            category=CoachExpense.CATEGORY_COURT,
+        )
+        self.client.force_login(self.admin)
+        params = "month=2026-09&created_by=all&category_mode=include&categories=server"
+
+        no_match = self.client.get(f"{self.url}?{params}")
+        self.assertEqual(no_match.context["expense_month_groups"], [])
+        self.assertContains(no_match, "条件に一致する経費がありません")
+
+        response = self.client.post(f"{self.url}?{params}", {
+            "action": "update_meta",
+            "expense_id": expense.pk,
+            "expense_type": "personal",
+            "receipt_status": "none",
+            "receipt_check_status": "unchecked",
+            "approval_status": "approved",
+        })
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.url, f"{self.url}?{params}")
 
     @patch("club.views.timezone.localdate", return_value=date(2026, 9, 8))
     def test_all_and_invalid_category_filters_show_all_categories(self, _localdate):

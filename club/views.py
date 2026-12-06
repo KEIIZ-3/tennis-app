@@ -5537,19 +5537,22 @@ def coach_expense_manage(request):
     today = timezone.localdate()
     court_refund_lesson_choices = []
 
+    def redirect_to_expense_history():
+        return redirect(request.get_full_path())
+
     if request.method == "POST":
         action = (request.POST.get("action") or "create").strip()
 
         if action == "update_meta":
             if not is_admin_mode:
                 messages.error(request, "更新権限がありません。")
-                return redirect("club:coach_expense_manage")
+                return redirect_to_expense_history()
 
             expense_id = (request.POST.get("expense_id") or "").strip()
             expense = CoachExpense.objects.filter(pk=expense_id).first()
             if not expense:
                 messages.error(request, "対象の経費が見つかりません。")
-                return redirect("club:coach_expense_manage")
+                return redirect_to_expense_history()
 
             current_meta = _expense_parse_note(expense.note)
             expense_type = (request.POST.get("expense_type") or current_meta["expense_type"]).strip()
@@ -5568,16 +5571,16 @@ def coach_expense_manage(request):
 
             if expense_type not in valid_expense_types:
                 messages.error(request, "経費種別が不正です。")
-                return redirect("club:coach_expense_manage")
+                return redirect_to_expense_history()
             if receipt_status not in valid_receipt_status:
                 messages.error(request, "領収書有無が不正です。")
-                return redirect("club:coach_expense_manage")
+                return redirect_to_expense_history()
             if receipt_check_status not in valid_receipt_check:
                 messages.error(request, "領収書確認状況が不正です。")
-                return redirect("club:coach_expense_manage")
+                return redirect_to_expense_history()
             if approval_status not in valid_approval_status:
                 messages.error(request, "承認状態が不正です。")
-                return redirect("club:coach_expense_manage")
+                return redirect_to_expense_history()
 
             extra_meta = {
                 key: value
@@ -5593,7 +5596,7 @@ def coach_expense_manage(request):
             if expense.category == CoachExpense.CATEGORY_BALL:
                 if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", ball_application_month):
                     messages.error(request, "ボール代の適用月を正しく選択してください。")
-                    return redirect("club:coach_expense_manage")
+                    return redirect_to_expense_history()
                 application_month = date.fromisoformat(f"{ball_application_month}-01")
                 extra_meta.pop("ball_period_start", None)
                 extra_meta.pop("ball_period_end", None)
@@ -5604,7 +5607,7 @@ def coach_expense_manage(request):
                         request,
                         "雨天返金の専用情報がありません。雨天中止画面から再登録してください。",
                     )
-                    return redirect("club:coach_expense_manage")
+                    return redirect_to_expense_history()
                 extra_meta["refunded_at"] = timezone.now().isoformat()
                 extra_meta["refunded_by_id"] = getattr(request.user, "pk", None)
                 extra_meta["refunded_by_name"] = _display_name(request.user)
@@ -5650,12 +5653,12 @@ def coach_expense_manage(request):
                             expense.save(update_fields=["note"])
                 except ValidationError as exc:
                     messages.error(request, exc.messages[0])
-                    return redirect("club:coach_expense_manage")
+                    return redirect_to_expense_history()
             else:
                 expense.note = updated_note
                 expense.save(update_fields=["note"])
             messages.success(request, "経費ステータスを更新しました。")
-            return redirect("club:coach_expense_manage")
+            return redirect_to_expense_history()
 
         raw_expense_date = (request.POST.get("expense_date") or "").strip()
         raw_category = (request.POST.get("category") or "").strip()
@@ -5681,44 +5684,44 @@ def coach_expense_manage(request):
             expense_date_value = date.fromisoformat(raw_expense_date) if raw_expense_date else timezone.localdate()
         except Exception:
             messages.error(request, "経費日付の形式が正しくありません。")
-            return redirect("club:coach_expense_manage")
+            return redirect_to_expense_history()
 
         try:
             amount_value = int(raw_amount or "0")
         except Exception:
             messages.error(request, "金額は整数で入力してください。")
-            return redirect("club:coach_expense_manage")
+            return redirect_to_expense_history()
 
         if raw_category not in valid_categories:
             messages.error(request, "経費カテゴリが不正です。")
-            return redirect("club:coach_expense_manage")
+            return redirect_to_expense_history()
 
         if raw_expense_type not in valid_expense_types:
             messages.error(request, "経費種別が不正です。")
-            return redirect("club:coach_expense_manage")
+            return redirect_to_expense_history()
 
         if raw_receipt_status not in valid_receipt_status:
             messages.error(request, "領収書有無が不正です。")
-            return redirect("club:coach_expense_manage")
+            return redirect_to_expense_history()
 
         if raw_receipt_check_status not in valid_receipt_check:
             messages.error(request, "領収書確認状況が不正です。")
-            return redirect("club:coach_expense_manage")
+            return redirect_to_expense_history()
 
         if raw_approval_status not in valid_approval_status:
             messages.error(request, "承認状態が不正です。")
-            return redirect("club:coach_expense_manage")
+            return redirect_to_expense_history()
 
         if amount_value < 0:
             messages.error(request, "金額は0円以上で入力してください。")
-            return redirect("club:coach_expense_manage")
+            return redirect_to_expense_history()
 
         extra_meta = {}
         if raw_category == CoachExpense.CATEGORY_BALL:
             ball_application_month = (request.POST.get("ball_application_month") or "").strip()
             if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", ball_application_month):
                 messages.error(request, "ボール代の適用月を正しく選択してください。")
-                return redirect("club:coach_expense_manage")
+                return redirect_to_expense_history()
             settlement_period_start = date.fromisoformat(f"{ball_application_month}-01")
             settlement_period_end = settlement_period_start
             try:
@@ -5726,7 +5729,7 @@ def coach_expense_manage(request):
             except ValidationError as e:
                 for message_text in e.messages:
                     messages.error(request, message_text)
-                return redirect("club:coach_expense_manage")
+                return redirect_to_expense_history()
         else:
             settlement_period_start = None
             settlement_period_end = None
@@ -5760,7 +5763,7 @@ def coach_expense_manage(request):
         except Exception as e:
             messages.error(request, f"経費を登録できませんでした: {e}")
 
-        return redirect("club:coach_expense_manage")
+        return redirect_to_expense_history()
 
     month_start = today.replace(day=1)
     displayed_expenses = visible_queryset
@@ -5771,10 +5774,42 @@ def coach_expense_manage(request):
 
     category_choices = list(CoachExpense.CATEGORY_CHOICES)
     valid_history_categories = {value for value, _label in category_choices}
-    selected_history_category = (request.GET.get("category") or "all").strip()
-    if selected_history_category not in valid_history_categories:
-        selected_history_category = "all"
     category_labels = dict(category_choices)
+    valid_category_modes = {"all", "include", "exclude"}
+    requested_category_mode = (request.GET.get("category_mode") or "").strip()
+    requested_categories = request.GET.getlist("categories")
+    has_new_category_filter = "category_mode" in request.GET or "categories" in request.GET
+    if has_new_category_filter:
+        selected_category_mode = (
+            requested_category_mode if requested_category_mode in valid_category_modes else "all"
+        )
+        selected_history_categories = [
+            value for value, _label in category_choices
+            if value in requested_categories
+        ]
+        selected_history_category = "all"
+    else:
+        legacy_category = (request.GET.get("category") or "all").strip()
+        if legacy_category in valid_history_categories:
+            selected_category_mode = "include"
+            selected_history_categories = [legacy_category]
+            selected_history_category = legacy_category
+        else:
+            selected_category_mode = "all"
+            selected_history_categories = []
+            selected_history_category = "all"
+    if not selected_history_categories:
+        selected_category_mode = "all"
+
+    selected_history_category_set = set(selected_history_categories)
+
+    def category_matches(row):
+        category = row["expense"].category
+        if selected_category_mode == "include":
+            return category in selected_history_category_set
+        if selected_category_mode == "exclude":
+            return category not in selected_history_category_set
+        return True
 
     available_months = sorted(rows_by_month, reverse=True)
     month_values = {month.strftime("%Y-%m") for month in available_months}
@@ -5818,10 +5853,7 @@ def coach_expense_manage(request):
         all_rows = rows_by_month[application_month]
         rows = [
             row for row in all_rows
-            if (
-                selected_history_category == "all"
-                or row["expense"].category == selected_history_category
-            ) and (
+            if category_matches(row) and (
                 selected_history_registrant == "all"
                 or (
                     selected_history_registrant == "none"
@@ -5879,6 +5911,8 @@ def coach_expense_manage(request):
                         if row["is_accounting_expense"]
                     ),
                 })
+        if not rows:
+            continue
         expense_month_groups.append({
             "month": application_month,
             "rows": rows,
@@ -5888,12 +5922,58 @@ def coach_expense_manage(request):
                 for row in rows
                 if row["is_accounting_expense"]
             ),
-            "total_label": (
-                "適用経費合計"
-                if selected_history_category == "all"
-                else f"{category_labels[selected_history_category]}合計"
-            ),
+            "total_label": "絞り込み後合計",
         })
+
+    filtered_rows = [
+        row
+        for group in expense_month_groups
+        for row in group["rows"]
+    ]
+    filtered_accounting_rows = [row for row in filtered_rows if row["is_accounting_expense"]]
+    history_filtered_total = sum(
+        int(row["expense"].amount or 0) for row in filtered_accounting_rows
+    )
+    history_category_subtotals = [
+        {
+            "label": label,
+            "amount": sum(
+                int(row["expense"].amount or 0)
+                for row in filtered_accounting_rows
+                if row["expense"].category == value
+            ),
+        }
+        for value, label in category_choices
+        if any(row["expense"].category == value for row in filtered_rows)
+    ]
+    filtered_registrant_ids = []
+    for row in filtered_rows:
+        registrant_id = row["expense"].created_by_id
+        if registrant_id not in filtered_registrant_ids:
+            filtered_registrant_ids.append(registrant_id)
+    filtered_registrant_ids.sort(
+        key=lambda registrant_id: (
+            registrant_sort_key(registrants[registrant_id])
+            if registrant_id is not None
+            else (len(MAIN_COACH_NAMES) + 1, "登録者なし", 0)
+        )
+    )
+    history_registrant_subtotals = [
+        {
+            "label": (
+                _display_name(registrants[registrant_id])
+                if registrant_id is not None
+                else "登録者なし"
+            ),
+            "amount": sum(
+                int(row["expense"].amount or 0)
+                for row in filtered_accounting_rows
+                if row["expense"].created_by_id == registrant_id
+            ),
+        }
+        for registrant_id in filtered_registrant_ids
+    ]
+    selected_category_labels = [category_labels[value] for value in selected_history_categories]
 
     current_month_meta_rows = rows_by_month[month_start]
     current_month_accounting_rows = [
@@ -5946,11 +6026,18 @@ def coach_expense_manage(request):
             "expense_month_groups": expense_month_groups,
             "expense_category_choices": CoachExpense.CATEGORY_CHOICES,
             "selected_history_category": selected_history_category,
+            "selected_category_mode": selected_category_mode,
+            "selected_history_categories": selected_history_categories,
+            "selected_category_labels": selected_category_labels,
             "history_months": available_months,
             "selected_history_month": selected_history_month,
             "history_registrants": history_registrants,
             "history_has_unassigned_registrant": has_unassigned_registrant,
             "selected_history_registrant": selected_history_registrant,
+            "history_filtered_count": len(filtered_rows),
+            "history_filtered_total": history_filtered_total,
+            "history_category_subtotals": history_category_subtotals,
+            "history_registrant_subtotals": history_registrant_subtotals,
             "expense_type_choices": EXPENSE_TYPE_CHOICES,
             "expense_receipt_choices": EXPENSE_RECEIPT_CHOICES,
             "expense_receipt_check_choices": EXPENSE_RECEIPT_CHECK_CHOICES,
