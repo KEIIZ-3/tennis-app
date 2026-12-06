@@ -200,6 +200,55 @@
     background:#f8fafc;
   }
 
+  .history-filter{
+    display:grid;
+    grid-template-columns:repeat(3, minmax(0, 1fr));
+    gap:12px;
+    margin-bottom:12px;
+  }
+
+  .history-filter-fieldset{
+    min-width:0;
+    margin:0;
+    padding:12px;
+    border:1px solid var(--line);
+    border-radius:12px;
+  }
+
+  .history-filter-options{
+    display:flex;
+    flex-wrap:wrap;
+    gap:8px 14px;
+  }
+
+  .history-filter-options label{
+    display:inline-flex;
+    align-items:center;
+    gap:5px;
+  }
+
+  .history-filter-actions,
+  .history-quick-actions{
+    display:flex;
+    flex-wrap:wrap;
+    gap:8px;
+    margin-bottom:12px;
+  }
+
+  .history-result-summary{
+    display:grid;
+    grid-template-columns:repeat(3, minmax(0, 1fr));
+    gap:10px;
+    margin:14px 0;
+  }
+
+  .history-result-summary > div{
+    padding:12px;
+    border:1px solid var(--line);
+    border-radius:12px;
+    background:#f8fafc;
+  }
+
   @media (max-width: 900px){
     .summary-grid{
       grid-template-columns:1fr;
@@ -259,6 +308,11 @@
 
     .mobile-info-value{
       text-align:left;
+    }
+
+    .history-filter,
+    .history-result-summary{
+      grid-template-columns:1fr;
     }
   }
 </style>
@@ -479,8 +533,9 @@
 <div class="card">
   <h2 class="card-title">適用月別の経費履歴</h2>
 
-  <form method="get" style="display:flex; align-items:end; gap:12px; flex-wrap:wrap; margin-bottom:16px;">
-    <label style="display:flex; flex-direction:column; gap:6px;">
+  <form method="get">
+    <div class="history-filter">
+    <label style="display:flex; flex-direction:column; gap:6px; min-width:0;">
       <span>月</span>
       <select name="month">
         <option value="all" {% if selected_history_month == "all" %}selected{% endif %}>すべて</option>
@@ -489,16 +544,7 @@
         {% endfor %}
       </select>
     </label>
-    <label style="display:flex; flex-direction:column; gap:6px;">
-      <span>項目 / 経費カテゴリ</span>
-      <select name="category">
-        <option value="all" {% if selected_history_category == "all" %}selected{% endif %}>すべて</option>
-        {% for value, label in expense_category_choices %}
-          <option value="{{ value }}" {% if selected_history_category == value %}selected{% endif %}>{{ label }}</option>
-        {% endfor %}
-      </select>
-    </label>
-    <label style="display:flex; flex-direction:column; gap:6px;">
+    <label style="display:flex; flex-direction:column; gap:6px; min-width:0;">
       <span>登録者</span>
       <select name="created_by">
         <option value="all" {% if selected_history_registrant == "all" %}selected{% endif %}>すべて</option>
@@ -510,8 +556,59 @@
         {% endif %}
       </select>
     </label>
-    <button type="submit">表示</button>
+    <fieldset class="history-filter-fieldset">
+      <legend>カテゴリの絞り込み方法</legend>
+      <div class="history-filter-options">
+        <label><input type="radio" name="category_mode" value="all" {% if selected_category_mode == "all" %}checked{% endif %}>すべて</label>
+        <label><input type="radio" name="category_mode" value="include" {% if selected_category_mode == "include" %}checked{% endif %}>含む</label>
+        <label><input type="radio" name="category_mode" value="exclude" {% if selected_category_mode == "exclude" %}checked{% endif %}>含まない</label>
+      </div>
+    </fieldset>
+    </div>
+    <fieldset class="history-filter-fieldset" style="margin-bottom:12px;">
+      <legend>カテゴリ（複数選択可）</legend>
+      <div class="history-filter-options">
+        {% for value, label in expense_category_choices %}
+          <label><input type="checkbox" name="categories" value="{{ value }}" {% if value in selected_history_categories %}checked{% endif %}>{{ label }}</label>
+        {% endfor %}
+      </div>
+    </fieldset>
+    <div class="history-filter-actions">
+      <button type="submit">表示</button>
+    </div>
   </form>
+
+  <div class="history-quick-actions" aria-label="クイック絞り込み">
+    <a class="btn" href="?month={{ selected_history_month|urlencode }}&amp;created_by={{ selected_history_registrant|urlencode }}&amp;category_mode=exclude&amp;categories={{ 'court'|urlencode }}">コート代を除外</a>
+    <a class="btn" href="?month={{ selected_history_month|urlencode }}&amp;created_by={{ selected_history_registrant|urlencode }}&amp;category_mode=include&amp;categories={{ 'court'|urlencode }}">コート代のみ</a>
+    <a class="btn" href="{% url 'club:coach_expense_manage' %}">リセット</a>
+  </div>
+
+  <div class="expense-note-box" style="margin-bottom:12px;">
+    <strong>現在の絞り込み条件:</strong>
+    月: {% if selected_history_month == "all" %}すべて{% else %}{{ selected_history_month }}{% endif %} /
+    登録者: {% if selected_history_registrant == "all" %}すべて{% elif selected_history_registrant == "none" %}登録者なし{% else %}{% for registrant in history_registrants %}{% if selected_history_registrant == registrant.id|stringformat:'s' %}{{ registrant.display_name }}{% endif %}{% endfor %}{% endif %} /
+    カテゴリ: {% if selected_category_mode == "all" %}すべて{% elif selected_category_mode == "include" %}含む{% else %}含まない{% endif %}{% if selected_category_labels %}（{{ selected_category_labels|join:"、" }}）{% endif %}
+  </div>
+
+  <div class="history-result-summary">
+    <div><span class="summary-label">表示件数</span><div><strong>{{ history_filtered_count }}件</strong></div></div>
+    <div><span class="summary-label">絞り込み後の合計</span><div><strong>{{ history_filtered_total }}円</strong></div></div>
+    <div><span class="summary-label">集計対象</span><div><strong>通常経費のみ</strong></div></div>
+  </div>
+
+  {% if history_filtered_count %}
+    <div class="history-result-summary">
+      <div>
+        <strong>カテゴリ別小計</strong>
+        {% for row in history_category_subtotals %}<div>{{ row.label }}: {{ row.amount }}円</div>{% endfor %}
+      </div>
+      <div>
+        <strong>登録者別小計</strong>
+        {% for row in history_registrant_subtotals %}<div>{{ row.label }}: {{ row.amount }}円</div>{% endfor %}
+      </div>
+    </div>
+  {% endif %}
 
   {% for group in expense_month_groups %}
     <details class="history-group" open>
@@ -752,6 +849,8 @@
   {% endif %}
       </div>
     </details>
+  {% empty %}
+    <p class="muted" style="margin:0;">条件に一致する経費がありません</p>
   {% endfor %}
 </div>
 
