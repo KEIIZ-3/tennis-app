@@ -340,6 +340,41 @@ def _slot_key_for_reservation(reservation):
     )
 
 
+def _resolve_reservation_availability(reservation):
+    """Return the unique existing occurrence for a reservation, without creating one."""
+    availability = getattr(reservation, "availability", None)
+    if availability is not None:
+        return availability
+
+    from .models import CoachAvailability
+
+    candidates = list(
+        CoachAvailability.objects.filter(
+            coach_id=getattr(reservation, "coach_id", None),
+            court_id=getattr(reservation, "court_id", None),
+            lesson_type=getattr(reservation, "lesson_type", None),
+            start_at=getattr(reservation, "start_at", None),
+            end_at=getattr(reservation, "end_at", None),
+        )
+        .select_related("fixed_lesson_source")
+        .order_by("id")
+    )
+    fixed_lesson_id = getattr(reservation, "fixed_lesson_id", None)
+    if fixed_lesson_id:
+        candidates = [
+            candidate
+            for candidate in candidates
+            if candidate.fixed_lesson_source_id == fixed_lesson_id
+            or candidate.reservations.filter(
+                fixed_lesson_id=fixed_lesson_id,
+            ).exists()
+        ]
+
+    # A first() fallback can silently select another lesson when legacy data
+    # contains duplicate physical slots. Only a unique identity is actionable.
+    return candidates[0] if len(candidates) == 1 else None
+
+
 def _is_court_expense(expense):
     try:
         from .models import CoachExpense
@@ -788,14 +823,27 @@ def _build_court_cost_policy(
         transfer["reimbursement_by_coach"],
     )
     detail_rows = list(transfer["detail_rows"])
-    unmatched_expected_total = 0
     used_expense_ids = set(transfer_expense_ids)
     used_expense_ids.update(superseded_legacy_expense_ids)
+    processed_occurrences = set()
 
     for reservation in reservations:
+        availability = _resolve_reservation_availability(reservation)
+        occurrence_key = (
+            ("availability", availability.pk)
+            if availability is not None
+            else ("execution", _execution_slot_key(reservation))
+        )
+        if occurrence_key in processed_occurrences:
+            continue
+        processed_occurrences.add(occurrence_key)
+
         # 新方式の登録は _court_transfer_allocation で既に給与へ反映済み。
         # 同じ開催回を旧方式でも再照合すると「未登録」が二重判定される。
-        if getattr(reservation, "availability_id", None) in transfer_availability_ids:
+        if (
+            availability is not None
+            and availability.pk in transfer_availability_ids
+        ):
             continue
 
         expected_cost = _automatic_court_cost(reservation)
@@ -820,7 +868,6 @@ def _build_court_cost_policy(
             finalized_cost = 0
             payer_id = None
             is_finalized = False
-            unmatched_expected_total += expected_cost
 
         coaches = _reservation_coaches(reservation)
         regular_main_ids = [
@@ -854,6 +901,9 @@ def _build_court_cost_policy(
         detail_rows.append(
             {
                 "reservation_id": reservation.pk,
+                "availability_id": (
+                    availability.pk if availability is not None else None
+                ),
                 "date": _local_datetime(reservation.start_at).date().isoformat(),
                 "start_at": reservation.start_at.isoformat(),
                 "end_at": reservation.end_at.isoformat(),
@@ -903,6 +953,14 @@ def _build_court_cost_policy(
             continue
         unused_registered_total += row["amount"]
 
+    unmatched_expected_total = sum(
+        _money(row.get("expected_cost"))
+        for row in detail_rows
+        if not row.get("is_finalized")
+        and row.get("reservation_id")
+        and _money(row.get("expected_cost")) > 0
+    )
+
     return {
         "burden_by_coach": dict(burden_by_coach),
         "reimbursement_by_coach": dict(reimbursement_by_coach),
@@ -946,10 +1004,12 @@ def _unregistered_court_cost_rows(court_policy, year, month):
                 "registration_url": (
                     f"{reverse('club:coach_expense_manage')}?"
                     f"{urlencode({
-                        'availability_id': row['reservation_id'],
+                        'availability_id': row['availability_id'],
                         'date': row['date'],
                         'next': settlement_url,
                     })}"
+                    if row.get("availability_id")
+                    else ""
                 ),
             }
         )
