@@ -24,6 +24,15 @@ def _money(value):
         return 0
 
 
+@register.filter
+def amount_format(value):
+    """Format a settlement amount without requiring an optional Django app."""
+    try:
+        return f"{int(value or 0):,}"
+    except (TypeError, ValueError):
+        return "0"
+
+
 @register.inclusion_tag("coach/_reimbursement_breakdown.html")
 def reimbursement_breakdown(row):
     row = row or {}
