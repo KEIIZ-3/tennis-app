@@ -341,8 +341,11 @@ def coach_admin_settlement(request):
         enabled=True, year=selected_year, month=selected_month
     )
     with performance_trace.step("view_context_build"):
+        from .settlement_dashboard import build_dashboard_context
+
         context = {
             **result,
+            **build_dashboard_context(result, selected_year, selected_month),
             "selected_year": selected_year,
             "selected_month": selected_month,
         "month_label": f"{selected_year}年{selected_month}月",

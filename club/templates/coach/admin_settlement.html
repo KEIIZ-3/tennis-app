@@ -27,6 +27,23 @@
   .summary-label{color:#64748b;font-size:12px;font-weight:900}.primary .summary-label{color:#cbd5e1}
   .summary-value{margin-top:5px;font-size:23px;font-weight:1000;line-height:1.2}
   .summary-note{margin-top:5px;color:#64748b;font-size:11px;line-height:1.55;font-weight:750}.primary .summary-note{color:#cbd5e1}
+  .dashboard-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+  .kpi-card{min-width:0;padding:16px;border:1px solid #e2e8f0;border-radius:17px;background:#fff;box-shadow:0 5px 14px rgba(15,23,42,.04)}
+  .kpi-card.revenue{border-top:4px solid #2563eb}.kpi-card.expense{border-top:4px solid #ea580c}.kpi-card.profit{border-top:4px solid #16a34a}.kpi-card.balance{border-top:4px solid #0f766e}
+  .kpi-label{color:#64748b;font-size:12px;font-weight:900}.kpi-value{margin-top:7px;color:#0f172a;font-size:25px;font-weight:1000;line-height:1.15}
+  .kpi-change{margin-top:8px;color:#64748b;font-size:11px;font-weight:800}.kpi-change.up{color:#15803d}.kpi-change.down{color:#b91c1c}
+  .chart-grid{display:grid;grid-template-columns:2fr 1fr 1fr;gap:12px}.chart-panel{min-width:0;padding:16px;border:1px solid #e2e8f0;border-radius:18px;background:#fff;box-shadow:0 8px 20px rgba(15,23,42,.04)}
+  .chart-wide{grid-column:span 2}.chart-title{margin:0;color:#0f172a;font-size:16px;font-weight:1000}.chart-help{margin:5px 0 12px;color:#64748b;font-size:11px;font-weight:750}
+  .chart-legend{display:flex;gap:13px;flex-wrap:wrap;margin-bottom:10px;color:#475569;font-size:11px;font-weight:850}.legend-dot{display:inline-block;width:9px;height:9px;margin-right:4px;border-radius:3px}
+  .trend-chart{display:grid;grid-template-columns:repeat(12,minmax(22px,1fr));gap:5px;height:210px;align-items:end;border-bottom:1px solid #cbd5e1}
+  .trend-month{display:grid;grid-template-rows:1fr auto;height:100%;min-width:0}.trend-bars{display:flex;align-items:end;justify-content:center;gap:2px;min-height:0}
+  .trend-bar{width:28%;min-height:2px;border-radius:4px 4px 0 0}.trend-bar.revenue{background:#2563eb}.trend-bar.expense{background:#f97316}.trend-bar.profit{background:#16a34a}
+  .trend-label{padding-top:6px;color:#64748b;font-size:9px;font-weight:800;text-align:center;white-space:nowrap;overflow:hidden}
+  .donut-layout{display:grid;grid-template-columns:108px 1fr;gap:13px;align-items:center}.donut{width:108px;height:108px;border-radius:50%;background:#e2e8f0;position:relative}.donut:after{content:"";position:absolute;inset:25px;border-radius:50%;background:#fff}
+  .breakdown-list{display:grid;gap:7px}.breakdown-row{display:grid;grid-template-columns:auto 1fr;gap:2px 7px;color:#475569;font-size:11px;font-weight:800}.breakdown-row strong{text-align:right;color:#0f172a}.breakdown-swatch{width:8px;height:8px;border-radius:50%;align-self:center}
+  .balance-chart{display:grid;grid-template-columns:repeat(12,minmax(20px,1fr));gap:5px;height:145px;align-items:end;border-bottom:1px solid #cbd5e1}.balance-column{height:100%;display:grid;grid-template-rows:1fr auto;align-items:end}.balance-point{width:10px;height:10px;margin:0 auto;border-radius:50%;background:#0f766e;box-shadow:0 0 0 3px #ccfbf1}.balance-label{padding-top:6px;color:#64748b;font-size:9px;text-align:center}
+  .coach-compare{display:grid;gap:9px}.coach-compare-row{display:grid;grid-template-columns:minmax(90px,1fr) 2fr;gap:10px;align-items:center}.coach-compare-name{color:#334155;font-size:12px;font-weight:900}.coach-compare-bars{display:grid;gap:4px}.compare-bar{min-width:2px;padding:4px 6px;border-radius:5px;color:#fff;font-size:10px;font-weight:900;white-space:nowrap}.compare-bar.revenue{background:#2563eb}.compare-bar.payment{background:#f97316}
+  .growth-summary{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.growth-chip{padding:7px 10px;border-radius:999px;background:#f1f5f9;color:#475569;font-size:11px;font-weight:850}
   .section-title{margin:0;color:#0f172a;font-size:19px;font-weight:1000}
   .notice{padding:12px 14px;border-radius:14px;border:1px solid #fde68a;background:#fffbeb;color:#92400e;font-size:13px;line-height:1.7;font-weight:800}
   .notice.info{border-color:#bfdbfe;background:#eff6ff;color:#1e3a8a}
@@ -65,8 +82,8 @@
   .payment-list{display:grid;gap:8px}.payment-row{display:grid;grid-template-columns:120px 1fr 150px 1.5fr auto;gap:10px;align-items:center;padding:10px;border:1px solid #e5e7eb;border-radius:13px}
   .muted{color:#64748b;font-size:11px;font-weight:700}
   .danger-button{border:1px solid #fecaca;background:#fff;color:#b91c1c}.success-button{border:1px solid #86efac;background:#f0fdf4;color:#166534}
-  @media(max-width:1000px){.summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.coach-grid{grid-template-columns:1fr 1fr}.form-grid{grid-template-columns:1fr 1fr}.form-grid .wide{grid-column:span 2}.payment-row{grid-template-columns:1fr 1fr}}
-  @media(max-width:768px){.wallet-page{gap:11px}.panel{padding:13px;border-radius:15px}.title{font-size:23px}.actions,.filter,.form-grid{display:grid;grid-template-columns:1fr}.actions .btn,.filter .btn,.form-grid .btn{width:100%}.summary-grid,.coach-grid{grid-template-columns:1fr}.form-grid .wide{grid-column:auto}.payment-row{display:block}.payment-row>*{margin:6px 0}.summary-value{font-size:21px}.court-warning-card{grid-template-columns:1fr}.court-warning-card .btn{width:100%}}
+  @media(max-width:1000px){.summary-grid,.dashboard-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.chart-grid{grid-template-columns:1fr 1fr}.chart-wide{grid-column:span 2}.coach-grid{grid-template-columns:1fr 1fr}.form-grid{grid-template-columns:1fr 1fr}.form-grid .wide{grid-column:span 2}.payment-row{grid-template-columns:1fr 1fr}}
+  @media(max-width:768px){.wallet-page{gap:11px}.panel,.chart-panel{padding:13px;border-radius:15px}.title{font-size:23px}.actions,.filter,.form-grid{display:grid;grid-template-columns:1fr}.actions .btn,.filter .btn,.form-grid .btn{width:100%}.summary-grid,.dashboard-kpis,.chart-grid,.coach-grid{grid-template-columns:1fr}.chart-wide{grid-column:auto}.form-grid .wide{grid-column:auto}.payment-row{display:block}.payment-row>*{margin:6px 0}.summary-value,.kpi-value{font-size:21px}.court-warning-card{grid-template-columns:1fr}.court-warning-card .btn{width:100%}.trend-chart{overflow-x:auto;grid-template-columns:repeat(12,minmax(30px,1fr))}.donut-layout{grid-template-columns:90px 1fr}.donut{width:90px;height:90px}.donut:after{inset:21px}.coach-compare-row{grid-template-columns:1fr}}
 </style>
 
 <div class="wallet-page">
@@ -95,6 +112,39 @@
       <a href="{{ prev_url }}" class="btn">前月</a>
       <a href="{{ next_url }}" class="btn">翌月</a>
     </form>
+  </section>
+
+  <section class="dashboard-kpis" aria-label="{{ month_label }}の主要指標">
+    <article class="kpi-card revenue"><div class="kpi-label">当月売上合計</div><div class="kpi-value">{{ dashboard_summary.revenue_total|amount_format }}円</div>{% if revenue_previous_change %}<div class="kpi-change{% if revenue_previous_change.difference > 0 %} up{% elif revenue_previous_change.difference < 0 %} down{% endif %}">前月比 {{ revenue_previous_change.difference|stringformat:"+d"|amount_format }}円{% if revenue_previous_change.percent != None %}（{{ revenue_previous_change.percent }}%）{% endif %}</div>{% else %}<div class="kpi-change">前月比較 —</div>{% endif %}</article>
+    <article class="kpi-card expense"><div class="kpi-label">当月経費合計</div><div class="kpi-value">{{ dashboard_summary.expense_total|amount_format }}円</div><div class="kpi-change">コーチ別月間利益と同じ負担経費定義</div></article>
+    <article class="kpi-card profit"><div class="kpi-label">当月利益</div><div class="kpi-value">{{ dashboard_summary.profit_total|amount_format }}円</div>{% if revenue_year_change %}<div class="kpi-change{% if revenue_year_change.difference > 0 %} up{% elif revenue_year_change.difference < 0 %} down{% endif %}">売上前年同月比 {{ revenue_year_change.difference|stringformat:"+d"|amount_format }}円{% if revenue_year_change.percent != None %}（{{ revenue_year_change.percent }}%）{% endif %}</div>{% else %}<div class="kpi-change">前年同月比較 —</div>{% endif %}</article>
+    <article class="kpi-card balance"><div class="kpi-label">月末会社財布残高</div><div class="kpi-value">{{ company_balance|amount_format }}円</div><div class="kpi-change">未登録コート代 {{ court_cost_expected_unregistered_rows|length }}件・{{ court_cost_expected_unregistered_total|default:0|amount_format }}円</div></article>
+    <article class="kpi-card expense"><div class="kpi-label">未精算・要確認</div><div class="kpi-value">{{ unconfirmed_execution_count|default:0 }}件 / {{ rain_refund_missing_rows|length }}件</div><div class="kpi-change">実施状態未確定 / 雨天返金情報未登録</div></article>
+  </section>
+
+  <section class="chart-grid" aria-label="月次経営ダッシュボード">
+    <article class="chart-panel chart-wide">
+      <h2 class="chart-title">月別 売上・経費・利益推移</h2><p class="chart-help">保存済みの月次精算を過去12か月分表示します。未計算月は空欄です。</p>
+      <div class="chart-legend"><span><i class="legend-dot" style="background:#2563eb"></i>売上</span><span><i class="legend-dot" style="background:#f97316"></i>経費</span><span><i class="legend-dot" style="background:#16a34a"></i>利益</span></div>
+      <div class="trend-chart">{% for item in dashboard_history %}<div class="trend-month" title="{{ item.year }}年{{ item.month }}月{% if item.has_metrics %} 売上{{ item.revenue|amount_format }}円 経費{{ item.expense|amount_format }}円 利益{{ item.profit|amount_format }}円{% else %} 未計算{% endif %}"><div class="trend-bars">{% if item.has_metrics %}<i class="trend-bar revenue" style="height:{{ item.revenue_height }}%"></i><i class="trend-bar expense" style="height:{{ item.expense_height }}%"></i><i class="trend-bar profit" style="height:{{ item.profit_height }}%"></i>{% endif %}</div><div class="trend-label">{{ item.label }}</div></div>{% endfor %}</div>
+      {% if dashboard_has_history %}<div class="growth-summary">{% if highest_revenue_month %}<span class="growth-chip">最高売上月 {{ highest_revenue_month.year }}年{{ highest_revenue_month.month }}月・{{ highest_revenue_month.revenue|amount_format }}円</span>{% endif %}{% if lowest_profit_month %}<span class="growth-chip">最低利益月 {{ lowest_profit_month.year }}年{{ lowest_profit_month.month }}月・{{ lowest_profit_month.profit|amount_format }}円</span>{% endif %}</div>{% endif %}
+    </article>
+    <article class="chart-panel">
+      <h2 class="chart-title">売上内訳</h2><p class="chart-help">月間利益で認識する売上区分</p>
+      {% if revenue_breakdown %}<div class="donut-layout"><div class="donut" style="background:conic-gradient({% for row in revenue_breakdown %}{{ row.color }} {{ row.start_percent }}% {{ row.end_percent }}%{% if not forloop.last %},{% endif %}{% endfor %})"></div><div class="breakdown-list">{% for row in revenue_breakdown %}<div class="breakdown-row"><i class="breakdown-swatch" style="background:{{ row.color }}"></i><span>{{ row.label }}</span><span></span><strong>{{ row.amount|amount_format }}円（{{ row.percent }}%）</strong></div>{% endfor %}</div></div>{% else %}<div class="notice info">当月の売上データはありません。</div>{% endif %}
+    </article>
+    <article class="chart-panel">
+      <h2 class="chart-title">経費内訳</h2><p class="chart-help">月間利益から控除する負担経費</p>
+      {% if expense_breakdown %}<div class="breakdown-list">{% for row in expense_breakdown %}<div class="breakdown-row"><i class="breakdown-swatch" style="background:{{ row.color }}"></i><span>{{ row.label }}</span><span></span><strong>{{ row.amount|amount_format }}円（{{ row.percent }}%）</strong></div>{% endfor %}</div>{% else %}<div class="notice info">当月の経費データはありません。</div>{% endif %}
+    </article>
+    <article class="chart-panel chart-wide">
+      <h2 class="chart-title">月末会社財布残高の推移</h2><p class="chart-help">保存済み月次精算の月末残高</p>
+      <div class="balance-chart">{% for item in dashboard_history %}<div class="balance-column" title="{{ item.year }}年{{ item.month }}月 {% if item.balance != None %}{{ item.balance|amount_format }}円{% else %}未計算{% endif %}">{% if item.balance != None %}<i class="balance-point" style="margin-bottom:{{ item.balance_position }}%"></i>{% endif %}<div class="balance-label">{{ item.month }}月</div></div>{% endfor %}</div>
+    </article>
+    <article class="chart-panel">
+      <h2 class="chart-title">コーチ別 売上 / 支払済み</h2><p class="chart-help">売上は月間利益の売上合計、支払は給与支払済額</p>
+      <div class="coach-compare">{% for row in coach_comparison %}<div class="coach-compare-row"><div class="coach-compare-name">{{ row.coach_name }}</div><div class="coach-compare-bars"><div class="compare-bar revenue" style="width:{{ row.revenue_width }}%">売上 {{ row.revenue|amount_format }}円</div><div class="compare-bar payment" style="width:{{ row.paid_width }}%">支払 {{ row.paid|amount_format }}円</div></div></div>{% empty %}<div class="notice info">対象となるコーチデータはありません。</div>{% endfor %}</div>
+    </article>
   </section>
 
   {% if is_month_closed %}
