@@ -16,6 +16,13 @@ def env_bool(name: str, default: bool = False) -> bool:
 SECRET_KEY = os.environ.get("SECRET_KEY", "dev-only-key")
 DEBUG = env_bool("DEBUG", False)
 
+_junior_participant_user_id = os.environ.get("JUNIOR_PARTICIPANT_USER_ID", "").strip()
+JUNIOR_PARTICIPANT_USER_ID = (
+    int(_junior_participant_user_id)
+    if _junior_participant_user_id.isdecimal() and int(_junior_participant_user_id) > 0
+    else None
+)
+
 RENDER_HOSTNAME = os.environ.get("RENDER_EXTERNAL_HOSTNAME", "").strip()
 CUSTOM_ALLOWED_HOSTS = os.environ.get("ALLOWED_HOSTS", "").strip()
 CUSTOM_CSRF_ORIGINS = os.environ.get("CSRF_TRUSTED_ORIGINS", "").strip()

@@ -1774,6 +1774,11 @@ def lesson_calendar_view(request):
     waitlists_by_availability = display_data["waitlists_by_availability"]
     user_waitlist_by_availability = display_data["user_waitlist_by_availability"]
     user_fixed_lesson_waitlist_map = display_data["user_fixed_lesson_waitlist_map"]
+    is_coach_calendar = bool(
+        request.user.is_authenticated
+        and (_is_coach_user(request.user) or _is_staff_like(request.user))
+    )
+    junior_participant_user_id = getattr(settings, "JUNIOR_PARTICIPANT_USER_ID", None)
 
     weekday_short = ["月", "火", "水", "木", "金", "土", "日"]
 
@@ -2021,6 +2026,13 @@ def lesson_calendar_view(request):
         else:
             customer_status_label = f"空きあり（残り{remaining_count}名）"
 
+        has_junior_participant = bool(
+            is_coach_calendar
+            and not is_rain_canceled
+            and junior_participant_user_id
+            and junior_participant_user_id in participant_user_ids
+        )
+
         reserve_params = {
             "year": target_year,
             "month": target_month,
@@ -2122,6 +2134,7 @@ def lesson_calendar_view(request):
             "is_recruitment_closed": bool(is_recruitment_closed),
             "color_class": color_class,
             "color_combo_class": color_combo_class,
+            "has_junior_participant": has_junior_participant,
         }
 
     day_event_map = {}
@@ -2468,9 +2481,9 @@ def lesson_calendar_view(request):
             "schedule_rows": schedule_rows,
             "display_range_days": 45,
             "can_view_court_payment_list": (
-                request.user.is_authenticated
-                and (_is_coach_user(request.user) or _is_staff_like(request.user))
+                is_coach_calendar
             ),
+            "is_coach_calendar": is_coach_calendar,
         },
     )
 
