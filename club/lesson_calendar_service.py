@@ -123,6 +123,7 @@ def build_lesson_calendar_display_data(*, user, target_year, target_month, month
             "availability__substitute_coach",
             "availability__court",
             "fixed_lesson",
+            "participant_snapshot",
         )
         .order_by("start_at", "id")
     )

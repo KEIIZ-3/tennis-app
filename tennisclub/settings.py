@@ -16,11 +16,24 @@ def env_bool(name: str, default: bool = False) -> bool:
 SECRET_KEY = os.environ.get("SECRET_KEY", "dev-only-key")
 DEBUG = env_bool("DEBUG", False)
 
+def env_positive_int_set(name: str) -> frozenset[int]:
+    values = os.environ.get(name, "")
+    return frozenset(
+        int(value)
+        for raw_value in values.split(",")
+        if (value := raw_value.strip()).isdecimal() and int(value) > 0
+    )
+
+
 _junior_participant_user_id = os.environ.get("JUNIOR_PARTICIPANT_USER_ID", "").strip()
 JUNIOR_PARTICIPANT_USER_ID = (
     int(_junior_participant_user_id)
     if _junior_participant_user_id.isdecimal() and int(_junior_participant_user_id) > 0
     else None
+)
+JUNIOR_PARTICIPANT_USER_IDS = env_positive_int_set("JUNIOR_PARTICIPANT_USER_IDS")
+JUNIOR_PARTICIPANT_FAMILY_MEMBER_IDS = env_positive_int_set(
+    "JUNIOR_PARTICIPANT_FAMILY_MEMBER_IDS"
 )
 
 RENDER_HOSTNAME = os.environ.get("RENDER_EXTERNAL_HOSTNAME", "").strip()
