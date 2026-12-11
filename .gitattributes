@@ -1,0 +1,34 @@
+* text=auto eol=lf
+
+# Windows command scripts are stored as LF in Git and checked out as CRLF.
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary files must never be modified by line-ending conversion.
+*.7z binary
+*.avif binary
+*.bmp binary
+*.db binary
+*.dll binary
+*.eot binary
+*.exe binary
+*.gif binary
+*.gz binary
+*.ico binary
+*.jpeg binary
+*.jpg binary
+*.otf binary
+*.pdf binary
+*.png binary
+*.pyc binary
+*.sqlite binary
+*.sqlite3 binary
+*.tar binary
+*.tif binary
+*.tiff binary
+*.ttf binary
+*.webp binary
+*.woff binary
+*.woff2 binary
+*.zip binary

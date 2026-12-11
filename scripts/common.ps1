@@ -336,7 +336,8 @@ function Assert-DiffQuality {
         [string[]]$Arguments = @(),
         [string[]]$Paths = @(),
         [string]$Label = "Diff",
-        [switch]$AllowDifferencesExitCode
+        [switch]$AllowDifferencesExitCode,
+        [switch]$AllowEolOnlyNormalization
     )
 
     $checkArguments = @("-c", "core.whitespace=cr-at-eol", "diff") +
@@ -364,6 +365,9 @@ function Assert-DiffQuality {
         $normal = [int64]$normalCounts[$path]
         $ignored = if ($crIgnoredCounts.ContainsKey($path)) { [int64]$crIgnoredCounts[$path] } else { 0 }
         if ($normal -ge 200 -and $ignored -le [Math]::Max(20, [Math]::Floor($normal * 0.2))) {
+            if ($AllowEolOnlyNormalization -and $ignored -eq 0) {
+                continue
+            }
             throw "EOL normalization suspected: $path (normal diff lines: $normal; CR-at-EOL ignored diff lines: $ignored)."
         }
     }
@@ -373,7 +377,8 @@ function Assert-WorkingTreeDiffQuality {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)][string]$RepositoryRoot,
-        [Parameter(Mandatory = $true)][object[]]$Files
+        [Parameter(Mandatory = $true)][object[]]$Files,
+        [switch]$AllowEolOnlyNormalization
     )
 
     $repoRoot = (Resolve-Path -LiteralPath $RepositoryRoot).Path
@@ -412,7 +417,7 @@ function Assert-WorkingTreeDiffQuality {
         }
         if ($trackedFiles.Count -gt 0) {
             Assert-DiffQuality -Arguments @("HEAD") -Paths $trackedFiles.ToArray() `
-                -Label "Working tree diff"
+                -Label "Working tree diff" -AllowEolOnlyNormalization:$AllowEolOnlyNormalization
         }
     }
     finally {

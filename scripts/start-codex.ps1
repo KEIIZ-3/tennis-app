@@ -44,7 +44,12 @@ try {
             $handoff.files -isnot [System.Array] -or $handoff.files.Count -eq 0) {
             throw "handoff.json property files must be a non-empty array."
         }
-        Assert-WorkingTreeDiffQuality -RepositoryRoot $repoRoot -Files @($handoff.files)
+        $allowEolOnlyNormalization = (
+            $handoff.PSObject.Properties.Name -contains "eol_normalization" -and
+            $handoff.eol_normalization -eq $true
+        )
+        Assert-WorkingTreeDiffQuality -RepositoryRoot $repoRoot -Files @($handoff.files) `
+            -AllowEolOnlyNormalization:$allowEolOnlyNormalization
 
         $publishArguments = @{ RepositoryRoot = $repoRoot }
         if ($PSBoundParameters.ContainsKey("PrNumber")) {

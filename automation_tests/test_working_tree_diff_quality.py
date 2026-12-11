@@ -21,6 +21,7 @@ class WorkingTreeDiffQualityTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory(prefix="tennis-working-diff-")
         self.root = Path(self.temporary.name)
         self.git("init")
+        self.git("config", "core.autocrlf", "false")
         self.git("config", "user.name", "Diff Quality Test")
         self.git("config", "user.email", "diff-quality@example.invalid")
 
@@ -37,12 +38,13 @@ class WorkingTreeDiffQualityTests(unittest.TestCase):
         self.git("add", "selected.txt")
         self.git("commit", "-m", "base")
 
-    def check(self, files=("selected.txt",)):
+    def check(self, files=("selected.txt",), allow_eol_normalization=False):
         script = str(COMMON_SCRIPT).replace("'", "''")
         repository = str(self.root).replace("'", "''")
         paths = ",".join(f"'{path}'" for path in files)
+        allow = " -AllowEolOnlyNormalization" if allow_eol_normalization else ""
         command = (f"try {{ . '{script}'; Assert-WorkingTreeDiffQuality "
-                   f"-RepositoryRoot '{repository}' -Files @({paths}); exit 0 }} "
+                   f"-RepositoryRoot '{repository}' -Files @({paths}){allow}; exit 0 }} "
                    "catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }")
         return subprocess.run([POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
                                "Bypass", "-Command", command], cwd=self.root, capture_output=True,
@@ -84,6 +86,26 @@ class WorkingTreeDiffQualityTests(unittest.TestCase):
         self.commit_bytes(content)
         (self.root / "selected.txt").write_bytes(content.replace(b"\n", b"\r\n"))
         self.assert_fails("EOL normalization suspected")
+
+    def test_explicit_eol_normalization_allows_only_eol_changes(self):
+        content = b"".join(f"line {number}\r\n".encode() for number in range(150))
+        self.commit_bytes(content)
+        (self.root / "selected.txt").write_bytes(content.replace(b"\r\n", b"\n"))
+
+        result = self.check(allow_eol_normalization=True)
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_explicit_eol_normalization_rejects_code_changes(self):
+        content = b"".join(f"line {number}\r\n".encode() for number in range(150))
+        self.commit_bytes(content)
+        changed = content.replace(b"line 75", b"changed 75").replace(b"\r\n", b"\n")
+        (self.root / "selected.txt").write_bytes(changed)
+
+        result = self.check(allow_eol_normalization=True)
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("EOL normalization suspected", strip_ansi(result.stdout + result.stderr))
 
     def test_mixed_eol_file_with_small_code_change_passes(self):
         content = b"alpha\r\nbeta\ngamma\r\ndelta\n"
