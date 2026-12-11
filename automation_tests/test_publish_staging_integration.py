@@ -20,6 +20,7 @@ class IsolatedGitRepository:
         )
         self.root = Path(self.temporary_directory.name)
         self.git("init")
+        self.git("config", "core.autocrlf", "false")
         self.git("config", "user.name", "Tennis App Integration Test")
         self.git("config", "user.email", "integration-test@example.invalid")
 

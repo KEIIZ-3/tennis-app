@@ -9,9 +9,10 @@ param(
 
 function Assert-StagedDiffQuality {
     [CmdletBinding()]
-    param()
+    param([switch]$AllowEolOnlyNormalization)
 
-    Assert-DiffQuality -Arguments @("--cached") -Label "Staged diff"
+    Assert-DiffQuality -Arguments @("--cached") -Label "Staged diff" `
+        -AllowEolOnlyNormalization:$AllowEolOnlyNormalization
 }
 
 function Invoke-HandoffStaging {
@@ -19,6 +20,7 @@ function Invoke-HandoffStaging {
     param(
         [Parameter(Mandatory = $true)][string]$RepositoryRoot,
         [Parameter(Mandatory = $true)][object[]]$Files,
+        [switch]$AllowEolOnlyNormalization,
         [scriptblock]$BeforeStage
     )
 
@@ -151,7 +153,7 @@ function Invoke-HandoffStaging {
                 throw "The staged files do not match the handoff allowlist."
             }
 
-            Assert-StagedDiffQuality
+            Assert-StagedDiffQuality -AllowEolOnlyNormalization:$AllowEolOnlyNormalization
             return $validatedFiles.ToArray()
         }
         catch {
@@ -257,11 +259,17 @@ try {
     Invoke-NativeChecked -FilePath "git" -Arguments @("check-ref-format", "--branch", $branch) `
         -FailureMessage "The branch name is not valid for Git."
 
+    $allowEolOnlyNormalization = (
+        $handoff.PSObject.Properties.Name -contains "eol_normalization" -and
+        $handoff.eol_normalization -eq $true
+    )
     if ($existingPrMode) {
-        [void](Invoke-HandoffStaging -RepositoryRoot $repoRoot -Files @($handoff.files))
+        [void](Invoke-HandoffStaging -RepositoryRoot $repoRoot -Files @($handoff.files) `
+            -AllowEolOnlyNormalization:$allowEolOnlyNormalization)
     }
     else {
-        [void](Invoke-HandoffStaging -RepositoryRoot $repoRoot -Files @($handoff.files) -BeforeStage {
+        [void](Invoke-HandoffStaging -RepositoryRoot $repoRoot -Files @($handoff.files) `
+            -AllowEolOnlyNormalization:$allowEolOnlyNormalization -BeforeStage {
             Invoke-NativeChecked -FilePath "git" -Arguments @("switch", "-c", $branch) `
                 -FailureMessage "The work branch could not be created."
         })
