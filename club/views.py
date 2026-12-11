@@ -1778,7 +1778,17 @@ def lesson_calendar_view(request):
         request.user.is_authenticated
         and (_is_coach_user(request.user) or _is_staff_like(request.user))
     )
-    junior_participant_user_id = getattr(settings, "JUNIOR_PARTICIPANT_USER_ID", None)
+    junior_participant_user_ids = set(
+        getattr(settings, "JUNIOR_PARTICIPANT_USER_IDS", ())
+    )
+    legacy_junior_participant_user_id = getattr(
+        settings, "JUNIOR_PARTICIPANT_USER_ID", None
+    )
+    if legacy_junior_participant_user_id:
+        junior_participant_user_ids.add(legacy_junior_participant_user_id)
+    junior_participant_family_member_ids = set(
+        getattr(settings, "JUNIOR_PARTICIPANT_FAMILY_MEMBER_IDS", ())
+    )
 
     weekday_short = ["月", "火", "水", "木", "金", "土", "日"]
 
@@ -1918,6 +1928,7 @@ def lesson_calendar_view(request):
         fixed_lesson=None,
         availability=None,
         participant_user_ids=(),
+        participant_family_member_ids=(),
     ):
         if availability is not None:
             court_name = availability.court_display()
@@ -2029,8 +2040,12 @@ def lesson_calendar_view(request):
         has_junior_participant = bool(
             is_coach_calendar
             and not is_rain_canceled
-            and junior_participant_user_id
-            and junior_participant_user_id in participant_user_ids
+            and (
+                junior_participant_user_ids.intersection(participant_user_ids)
+                or junior_participant_family_member_ids.intersection(
+                    participant_family_member_ids
+                )
+            )
         )
 
         reserve_params = {
@@ -2308,6 +2323,13 @@ def lesson_calendar_view(request):
                     for reservation in occurrence_reservation_rows
                     if reservation.status == Reservation.STATUS_ACTIVE and reservation.user_id
                 ],
+                participant_family_member_ids=[
+                    reservation.participant_snapshot.family_member_id
+                    for reservation in occurrence_reservation_rows
+                    if reservation.status == Reservation.STATUS_ACTIVE
+                    and hasattr(reservation, "participant_snapshot")
+                    and reservation.participant_snapshot.family_member_id
+                ],
             )
 
             day_event_map.setdefault(cursor_date, [])
@@ -2364,6 +2386,13 @@ def lesson_calendar_view(request):
                 reservation.user_id
                 for reservation in occurrence_reservations
                 if reservation.status == Reservation.STATUS_ACTIVE and reservation.user_id
+            ],
+            participant_family_member_ids=[
+                reservation.participant_snapshot.family_member_id
+                for reservation in occurrence_reservations
+                if reservation.status == Reservation.STATUS_ACTIVE
+                and hasattr(reservation, "participant_snapshot")
+                and reservation.participant_snapshot.family_member_id
             ],
         )
 
