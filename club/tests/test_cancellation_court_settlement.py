@@ -2,6 +2,7 @@ from datetime import datetime, timedelta
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
+from django.core.exceptions import ValidationError
 from django.test import RequestFactory, TestCase
 from django.utils import timezone
 
@@ -161,3 +162,50 @@ class CancellationCourtSettlementTests(TestCase):
 
         self.assertIsNone(value)
         self.assertEqual(error, "回収予定コーチを選択してください。")
+
+    def test_unpaid_input_does_not_require_settlement_parties(self):
+        request = RequestFactory().post("/", {"rain_court_payer_id": "unpaid"})
+
+        value, error = lesson_execution._rain_refund_input(request)
+
+        self.assertEqual(error, "")
+        self.assertTrue(value["is_unpaid"])
+        self.assertIsNone(value["collection_coach"])
+
+    def test_unpaid_cancellation_has_zero_accounting_impact(self):
+        automatic_fee = calculate_availability_court_fee(self.availability)["total"]
+
+        with transaction.atomic():
+            lesson_execution._mark_unpaid_cancellation(self.availability)
+
+        self.availability.refresh_from_db()
+        self.assertGreater(automatic_fee, 0)
+        self.assertEqual(
+            self.availability.court_payment_status,
+            CoachAvailability.COURT_PAYMENT_UNPAID,
+        )
+        self.assertEqual(CoachExpense.objects.count(), 0)
+        self.assertEqual(RainRefund.objects.count(), 0)
+
+    def test_paid_court_transfer_cannot_be_changed_to_unpaid(self):
+        CoachExpense.objects.create(
+            expense_date=self.availability.start_at.date(),
+            category=CoachExpense.CATEGORY_COURT,
+            amount=2400,
+            created_by=self.coaches[0],
+            note=build_expense_note({
+                "record_kind": "court_transfer",
+                "availability_id": self.availability.pk,
+                "approval_status": "approved",
+            }),
+        )
+
+        with self.assertRaisesMessage(ValidationError, "支払済みのコート代"):
+            with transaction.atomic():
+                lesson_execution._mark_unpaid_cancellation(self.availability)
+
+        self.availability.refresh_from_db()
+        self.assertEqual(
+            self.availability.court_payment_status,
+            CoachAvailability.COURT_PAYMENT_UNSET,
+        )

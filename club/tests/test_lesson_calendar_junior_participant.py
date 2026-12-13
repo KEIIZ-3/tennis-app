@@ -8,12 +8,14 @@ from django.utils import timezone
 from club.models import (
     CoachAvailability,
     Court,
+    CoachExpense,
     FamilyMember,
     FixedLesson,
     Reservation,
     ReservationParticipant,
     User,
 )
+from club.expense_metadata import build_expense_note
 from tennisclub.settings import env_positive_int_set
 
 
@@ -115,6 +117,48 @@ class LessonCalendarJuniorParticipantTests(TestCase):
         self.assertContains(response, "オレンジ：ジュニア参加あり（コート料金要確認）")
         self.assertContains(response, "calendar-event coach-blue  coach-attention-orange")
         self.assertContains(response, "schedule-row coach-blue coach-attention-orange")
+
+    def test_coach_calendar_shows_unpaid_in_month_and_week_with_junior_color(self):
+        self.availability.court_payment_status = CoachAvailability.COURT_PAYMENT_UNPAID
+        self.availability.save(update_fields=["court_payment_status"])
+        self.client.force_login(self.coach)
+
+        with override_settings(JUNIOR_PARTICIPANT_USER_ID=self.junior.pk):
+            response = self.client.get(self.url, self.params)
+
+        item = self._calendar_item(response)
+        self.assertEqual(item["court_payment_label"], "未払い")
+        self.assertTrue(item["has_junior_participant"])
+        self.assertContains(response, "コート代 未払い", count=2)
+
+    def test_member_calendar_does_not_expose_court_payment_status(self):
+        self.availability.court_payment_status = CoachAvailability.COURT_PAYMENT_UNPAID
+        self.availability.save(update_fields=["court_payment_status"])
+        self.client.force_login(self.other_member)
+
+        response = self.client.get(self.url, self.params)
+
+        self.assertEqual(self._calendar_item(response)["court_payment_label"], "")
+        self.assertNotContains(response, "コート代 未払い")
+
+    def test_coach_calendar_uses_canonical_transfer_for_paid_status(self):
+        CoachExpense.objects.create(
+            expense_date=self.start_at.date(),
+            category=CoachExpense.CATEGORY_COURT,
+            amount=2400,
+            created_by=self.coach,
+            note=build_expense_note({
+                "record_kind": "court_transfer",
+                "availability_id": self.availability.pk,
+                "approval_status": "approved",
+            }),
+        )
+        self.client.force_login(self.coach)
+
+        response = self.client.get(self.url, self.params)
+
+        self.assertEqual(self._calendar_item(response)["court_payment_label"], "入金済")
+        self.assertContains(response, "コート代 入金済", count=2)
 
     def test_member_calendar_does_not_expose_junior_indicator_or_legend(self):
         self.client.force_login(self.other_member)

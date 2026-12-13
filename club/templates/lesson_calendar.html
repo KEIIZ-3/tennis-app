@@ -29,6 +29,10 @@
   .event-court{margin-top:2px;color:#0750b8;font-size:10px;font-weight:1000;line-height:1.1}
   .schedule-court{display:inline-flex;padding:3px 9px;border:1px solid #bfdbfe;border-radius:999px;background:#eff6ff;color:#0750b8;font-size:12px;font-weight:1000}
   .recruitment-closed-label{color:#dc2626!important;font-weight:1000!important}
+  .court-payment-label{display:inline-flex;max-width:100%;margin-top:3px;padding:2px 6px;border-radius:999px;font-size:9px;font-weight:1000;line-height:1.2;white-space:normal;text-align:center}
+  .court-payment-label.paid{background:#dcfce7;color:#166534}
+  .court-payment-label.unpaid,.court-payment-label.canceled-unpaid{background:#fee2e2;color:#991b1b}
+  .court-payment-label.unset{background:#e5e7eb;color:#475569}
   .lesson-page{
     display:grid;
     grid-template-columns:1fr;
@@ -1440,6 +1444,7 @@
                               <div class="event-date">{{ item.date_label_jp }}</div>
                               <div class="event-time">{{ item.time_label }}</div>
                               <div class="lesson-type-badge lesson-type-{{ item.lesson_type }}">{{ item.lesson_type_label }}</div>
+                              {% if item.court_payment_label %}<div class="court-payment-label {{ item.court_payment_class }}">コート代 {{ item.court_payment_label }}</div>{% endif %}
                               {% if not item.is_private_event %}<div class="event-court">コート：{{ item.court_name }}</div>
                               <div class="event-meta">{{ item.member_count }}/{{ item.capacity }}名</div>{% endif %}
                               <div class="lesson-status-label {% if not item.can_book %}is-unavailable{% endif %}">{{ item.customer_status_label }}</div>
@@ -1465,6 +1470,7 @@
                               <div class="event-date">{{ item.date_label_jp }}</div>
                               <div class="event-time">{{ item.time_label }}</div>
                               <div class="lesson-type-badge lesson-type-{{ item.lesson_type }}">{{ item.lesson_type_label }}</div>
+                              {% if item.court_payment_label %}<div class="court-payment-label {{ item.court_payment_class }}">コート代 {{ item.court_payment_label }}</div>{% endif %}
                               {% if not item.is_private_event %}<div class="event-court">コート：{{ item.court_name }}</div>
                               <div class="event-meta">{{ item.member_count }}/{{ item.capacity }}名</div>{% endif %}
                               <div class="lesson-status-label {% if not item.can_book %}is-unavailable{% endif %}">{{ item.customer_status_label }}</div>
@@ -1490,6 +1496,7 @@
                               <div class="event-date">{{ item.date_label_jp }}</div>
                               <div class="event-time">{{ item.time_label }}</div>
                               <div class="lesson-type-badge lesson-type-{{ item.lesson_type }}">{{ item.lesson_type_label }}</div>
+                              {% if item.court_payment_label %}<div class="court-payment-label {{ item.court_payment_class }}">コート代 {{ item.court_payment_label }}</div>{% endif %}
                               {% if not item.is_private_event %}<div class="event-court">コート：{{ item.court_name }}</div>
                               <div class="event-meta">{{ item.member_count }}/{{ item.capacity }}名</div>{% endif %}
                               <div class="lesson-status-label {% if not item.can_book %}is-unavailable{% endif %}">{{ item.customer_status_label }}</div>
@@ -1535,6 +1542,7 @@
             <div class="schedule-date">{{ item.date_label_jp }}</div>
             <div class="schedule-detail">
               <span>{{ item.time_label }}</span>
+              {% if item.court_payment_label %}<span class="court-payment-label {{ item.court_payment_class }}">コート代 {{ item.court_payment_label }}</span>{% endif %}
               <span class="lesson-type-badge lesson-type-{{ item.lesson_type }}">{{ item.lesson_type_label }}</span>
               {% if not item.is_private_event %}<span class="schedule-court">コート：{{ item.court_name }}</span>
               <span class="schedule-level">{{ item.target_level_label }}</span>
