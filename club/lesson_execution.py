@@ -702,6 +702,17 @@ def _rain_refund_input(request):
         (request.POST.get("rain_court_payer_id") or "").strip()
     )
     payer_value = (request.POST.get("rain_court_payer_id") or "").strip()
+    if payer_value == "unpaid":
+        return {
+            "is_unpaid": True,
+            "account_kind": "",
+            "account_coach": None,
+            "account_other": "",
+            "collection_coach": None,
+            "payer_coach": None,
+            "payer_kind": "",
+            "debit_coach": None,
+        }, ""
     payer_kind = "company_wallet" if payer_value == "company_wallet" else "coach"
     account_other = (
         request.POST.get("rain_booking_account_other") or ""
@@ -725,6 +736,7 @@ def _rain_refund_input(request):
         return None, "コート支払者を選択してください。"
 
     return {
+        "is_unpaid": False,
         "account_kind": "other" if account_value == "other" else "coach",
         "account_coach": account_coach,
         "account_other": account_other,
@@ -733,6 +745,33 @@ def _rain_refund_input(request):
         "payer_kind": payer_kind,
         "debit_coach": debit_coach,
     }, ""
+
+
+def _mark_unpaid_cancellation(availability):
+    from .court_transfer_service import get_current_court_transfer_for_availability
+
+    if get_current_court_transfer_for_availability(
+        availability.pk,
+        for_update=True,
+    ) is not None:
+        raise ValidationError(
+            "支払済みのコート代があるため未払いとして中止登録できません。"
+            "既存のコート代修正・取消フローを使用してください。"
+        )
+    if RainRefund.objects.select_for_update().filter(
+        availability=availability,
+        status__in=(RainRefund.STATUS_PENDING, RainRefund.STATUS_REFUNDED),
+    ).exists():
+        raise ValidationError(
+            "返金記録があるため未払いとして中止登録できません。"
+            "既存の返金取消フローを使用してください。"
+        )
+    availability.court_payment_status = availability.COURT_PAYMENT_UNPAID
+    availability.court_payer_kind = ""
+    availability.court_payer_coach = None
+    availability.save(update_fields=[
+        "court_payment_status", "court_payer_kind", "court_payer_coach",
+    ])
 
 
 def _mark_court_expense_refund_pending(
@@ -1131,17 +1170,24 @@ def lesson_execution_manage(request):
                 CoachAvailability.objects.select_for_update().get(
                     pk=availability.pk
                 )
-                pending_expense = _mark_court_expense_refund_pending(
-                    availability,
-                    changed_by=request.user,
-                    refund_input=refund_input,
-                )
-                if pending_expense is None:
-                    messages.error(
-                        request,
-                        "コート代を自動計算できませんでした。コートと開催時間を確認してください。",
+                if refund_input["is_unpaid"]:
+                    try:
+                        _mark_unpaid_cancellation(availability)
+                    except ValidationError as exc:
+                        messages.error(request, "; ".join(exc.messages))
+                        return redirect(redirect_url)
+                else:
+                    pending_expense = _mark_court_expense_refund_pending(
+                        availability,
+                        changed_by=request.user,
+                        refund_input=refund_input,
                     )
-                    return redirect(redirect_url)
+                    if pending_expense is None:
+                        messages.error(
+                            request,
+                            "コート代を自動計算できませんでした。コートと開催時間を確認してください。",
+                        )
+                        return redirect(redirect_url)
                 for reservation in reservations:
                     if reservation.status not in (
                         Reservation.STATUS_ACTIVE,
@@ -1164,7 +1210,11 @@ def lesson_execution_manage(request):
                 _set_execution_status(
                     settlement,
                     slot,
-                    STATUS_REFUND_PENDING,
+                    (
+                        STATUS_RAIN_CANCELED
+                        if refund_input["is_unpaid"]
+                        else STATUS_REFUND_PENDING
+                    ),
                     request.user,
                     cancellation_type=cancellation_type,
                 )
@@ -1338,7 +1388,15 @@ def lesson_execution_manage(request):
             and approval_status == "approved"
         )
 
-        if status in (STATUS_RAIN_CANCELED, STATUS_REFUND_PENDING):
+        is_unpaid_cancellation = bool(
+            status in (STATUS_RAIN_CANCELED, STATUS_REFUND_PENDING)
+            and availability.court_payment_status
+            == CoachAvailability.COURT_PAYMENT_UNPAID
+        )
+        if is_unpaid_cancellation:
+            court_status = "unpaid_canceled"
+            court_status_label = "未払い中止・回収不要"
+        elif status in (STATUS_RAIN_CANCELED, STATUS_REFUND_PENDING):
             court_status = "refund_pending" if court_expense else "not_required"
             court_status_label = (
                 "返金待ち"
@@ -1429,7 +1487,9 @@ def lesson_execution_manage(request):
                 "court_status": court_status,
                 "court_status_label": court_status_label,
                 "court_amount": (
-                    int(cancellation_refund.amount)
+                    0
+                    if is_unpaid_cancellation
+                    else int(cancellation_refund.amount)
                     if cancellation_refund is not None
                     else (
                         int(court_expense.amount or 0)

@@ -1774,6 +1774,7 @@ def lesson_calendar_view(request):
     waitlists_by_availability = display_data["waitlists_by_availability"]
     user_waitlist_by_availability = display_data["user_waitlist_by_availability"]
     user_fixed_lesson_waitlist_map = display_data["user_fixed_lesson_waitlist_map"]
+    paid_availability_ids = display_data["paid_availability_ids"]
     is_coach_calendar = bool(
         request.user.is_authenticated
         and (_is_coach_user(request.user) or _is_staff_like(request.user))
@@ -2047,6 +2048,25 @@ def lesson_calendar_view(request):
                 )
             )
         )
+        court_payment_label = ""
+        court_payment_class = ""
+        if is_coach_calendar and availability is not None:
+            if (
+                availability.court_payment_status
+                == CoachAvailability.COURT_PAYMENT_UNPAID
+            ):
+                if is_rain_canceled:
+                    court_payment_label = "未払い中止・回収不要"
+                    court_payment_class = "canceled-unpaid"
+                else:
+                    court_payment_label = "未払い"
+                    court_payment_class = "unpaid"
+            elif availability.pk in paid_availability_ids:
+                court_payment_label = "入金済"
+                court_payment_class = "paid"
+            else:
+                court_payment_label = "未設定"
+                court_payment_class = "unset"
 
         reserve_params = {
             "year": target_year,
@@ -2150,6 +2170,8 @@ def lesson_calendar_view(request):
             "color_class": color_class,
             "color_combo_class": color_combo_class,
             "has_junior_participant": has_junior_participant,
+            "court_payment_label": court_payment_label,
+            "court_payment_class": court_payment_class,
         }
 
     day_event_map = {}

@@ -5,12 +5,14 @@ from .lesson_execution_storage import read_status_map
 from .lesson_participants import CAPACITY_CONSUMING_STATUSES
 from .models import (
     CoachAvailability,
+    CoachExpense,
     FixedLesson,
     FixedLessonCanceledOccurrence,
     LessonWaitlist,
     Reservation,
     TicketPurchaseReservation,
 )
+from .court_transfer_service import court_transfer_availability_id
 from .settlement_models import MonthlySettlement
 from .ticket_purchase_reservation_service import is_main_coach
 
@@ -263,6 +265,17 @@ def build_lesson_calendar_display_data(*, user, target_year, target_month, month
         .select_related("coach", "coach_2", "substitute_coach", "court", "completed_registration")
         .order_by("start_at", "coach__username", "court__name", "id")
     )
+    availability_ids = {availability.pk for availability in availability_list}
+    paid_availability_ids = {
+        availability_id
+        for expense in CoachExpense.objects.filter(
+            category=CoachExpense.CATEGORY_COURT,
+            expense_date__gte=month_start,
+            expense_date__lt=next_month,
+        ).only("id", "note")
+        if (availability_id := court_transfer_availability_id(expense))
+        in availability_ids
+    }
     availabilities_by_schedule = {}
     for availability in availability_list:
         key = (availability.coach_id, availability.lesson_type, availability.start_at, availability.end_at)
@@ -289,6 +302,7 @@ def build_lesson_calendar_display_data(*, user, target_year, target_month, month
         "user_fixed_lesson_waitlist_map": user_fixed_lesson_waitlist_map,
         "fixed_lesson_list": fixed_lesson_list,
         "availability_list": availability_list,
+        "paid_availability_ids": paid_availability_ids,
         "availabilities_by_schedule": availabilities_by_schedule,
         "reservations_by_availability": reservations_by_availability,
         "reservations_by_fixed_occurrence": reservations_by_fixed_occurrence,
