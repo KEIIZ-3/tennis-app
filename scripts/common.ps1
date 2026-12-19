@@ -1,4 +1,4 @@
-Set-StrictMode -Version Latest
+﻿Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
 function Set-WorkflowUtf8 {
@@ -323,6 +323,48 @@ query($owner: String!, $repo: String!, $number: Int!) {
     return $pullRequest
 }
 
+function Get-PullRequestCheckSummary {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [AllowEmptyCollection()]
+        [object[]]$Checks
+    )
+
+    $failedCount = 0
+    $pendingCount = 0
+    foreach ($check in $Checks) {
+        $propertyNames = @($check.PSObject.Properties.Name)
+        if ($propertyNames -contains "conclusion" -or $propertyNames -contains "status") {
+            $status = if ($propertyNames -contains "status") { [string]$check.status } else { "" }
+            $conclusion = if ($propertyNames -contains "conclusion") { [string]$check.conclusion } else { "" }
+            if ($status -ne "COMPLETED") {
+                $pendingCount++
+            }
+            elseif ($conclusion -notin @("SUCCESS", "NEUTRAL", "SKIPPED")) {
+                $failedCount++
+            }
+        }
+        elseif ($propertyNames -contains "state") {
+            $state = [string]$check.state
+            if ($state -in @("PENDING", "EXPECTED")) {
+                $pendingCount++
+            }
+            elseif ($state -ne "SUCCESS") {
+                $failedCount++
+            }
+        }
+        else {
+            $pendingCount++
+        }
+    }
+
+    return [PSCustomObject]@{
+        FailedCount = $failedCount
+        PendingCount = $pendingCount
+    }
+}
+
 function Wait-PullRequestQualityGate {
     [CmdletBinding()]
     param(
@@ -352,29 +394,22 @@ function Wait-PullRequestQualityGate {
             $_.state -ne "DISMISSED"
         })
         $checks = @($pr.statusCheckRollup)
-        $failedChecks = @($checks | Where-Object {
-            ($_.conclusion -and $_.conclusion -notin @("SUCCESS", "NEUTRAL", "SKIPPED")) -or
-            ($_.state -and $_.state -notin @("SUCCESS", "PENDING", "EXPECTED"))
-        })
-        if ($failedChecks.Count -gt 0) {
+        $checkSummary = Get-PullRequestCheckSummary -Checks $checks
+        if ($checkSummary.FailedCount -gt 0) {
             throw "PR #${Number}のCIに失敗したチェックがあります。"
         }
-        $pendingChecks = @($checks | Where-Object {
-            ($_.status -and $_.status -ne "COMPLETED") -or
-            ($_.state -and $_.state -ne "SUCCESS")
-        })
 
         if ($unresolved.Count -gt 0) {
             throw "PR #${Number}に未解決のレビュー指摘が$($unresolved.Count)件あります。"
         }
-        if ($codexReviews.Count -gt 0 -and $checks.Count -gt 0 -and $pendingChecks.Count -eq 0) {
+        if ($codexReviews.Count -gt 0 -and $checks.Count -gt 0 -and $checkSummary.PendingCount -eq 0) {
             return $pr
         }
         if ([DateTimeOffset]::UtcNow -ge $deadline) {
             $reasons = New-Object System.Collections.Generic.List[string]
             if ($codexReviews.Count -eq 0) { $reasons.Add("最新head commitに対するCodexレビューが未完了") }
             if ($checks.Count -eq 0) { $reasons.Add("CIチェックを取得できない") }
-            elseif ($pendingChecks.Count -gt 0) { $reasons.Add("CIが未完了") }
+            elseif ($checkSummary.PendingCount -gt 0) { $reasons.Add("CIが未完了") }
             throw "PR #${Number}の品質確認がタイムアウトしました: $($reasons -join '、')"
         }
         Start-Sleep -Seconds $PollSeconds
