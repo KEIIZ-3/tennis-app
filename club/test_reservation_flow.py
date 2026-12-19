@@ -3115,3 +3115,73 @@ class ReservationFlowSmokeTests(TestCase):
         deliver_mock.assert_called_once()
         self.assertEqual(deliver_mock.call_args.kwargs["media"], ("line", "email"))
         self.assertTrue(deliver_mock.call_args.kwargs["email_fallback"])
+
+    def test_refund_record_overrides_stale_unpaid_display_in_execution_and_calendar(self):
+        start_at = timezone.make_aware(datetime(2026, 8, 17, 19, 0))
+        availability = CoachAvailability.objects.create(
+            coach=self.coach,
+            court=self.court,
+            lesson_type=Reservation.LESSON_PRIVATE,
+            target_level=self.User.LEVEL_BEGINNER,
+            start_at=start_at,
+            end_at=start_at + timedelta(hours=2),
+            capacity=1,
+            status=CoachAvailability.STATUS_OPEN,
+        )
+        reservation = Reservation.objects.create(
+            user=self.member,
+            coach=self.coach,
+            court=self.court,
+            availability=availability,
+            lesson_type=Reservation.LESSON_PRIVATE,
+            target_level=self.User.LEVEL_BEGINNER,
+            start_at=start_at,
+            end_at=start_at + timedelta(hours=2),
+            status=Reservation.STATUS_RAIN_CANCELED,
+            canceled_at=timezone.now(),
+        )
+        refund_input = {
+            "account_kind": "coach",
+            "account_coach": self.coach,
+            "account_other": "",
+            "collection_coach": self.coach,
+            "payer_coach": self.coach,
+            "payer_kind": "coach",
+            "debit_coach": self.coach,
+        }
+        lesson_execution._mark_court_expense_refund_pending(
+            availability,
+            changed_by=self.coach,
+            refund_input=refund_input,
+        )
+        CoachAvailability.objects.filter(pk=availability.pk).update(
+            court_payment_status=CoachAvailability.COURT_PAYMENT_UNPAID
+        )
+        settlement = MonthlySettlement.objects.create(year=2026, month=8)
+        lesson_execution.save_status(
+            settlement,
+            f"availability:{availability.pk}",
+            lesson_execution.STATUS_REFUND_PENDING,
+            self.coach,
+        )
+        self.client.force_login(self.coach)
+
+        execution_page = self.client.get(
+            reverse("club:lesson_execution_manage"), {"year": 2026, "month": 8}
+        )
+        execution_row = next(
+            row for row in execution_page.context["rows"]
+            if row["availability"].pk == availability.pk
+        )
+        calendar_page = self.client.get(
+            reverse("club:lesson_calendar"), {"year": 2026, "month": 8}
+        )
+        calendar_row = next(
+            row for row in calendar_page.context["schedule_rows"]
+            if str(row["availability_id"]) == str(availability.pk)
+        )
+
+        self.assertEqual(execution_row["court_status"], "refund_pending")
+        self.assertNotEqual(calendar_row["court_payment_label"], "未払い中止・回収不要")
+        self.assertNotContains(execution_page, "未払い中止・回収不要")
+        self.assertNotContains(calendar_page, "未払い中止・回収不要")

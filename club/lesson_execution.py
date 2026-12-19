@@ -799,6 +799,9 @@ def _mark_court_expense_refund_pending(
         .first()
     )
     if existing_refund is not None:
+        if availability.court_payment_status == availability.COURT_PAYMENT_UNPAID:
+            availability.court_payment_status = availability.COURT_PAYMENT_UNSET
+            availability.save(update_fields=["court_payment_status"])
         return existing_refund.expense
 
     expenses = list(CoachExpense.objects.filter(
@@ -932,8 +935,9 @@ def _mark_court_expense_refund_pending(
     )
     availability.court_payer_kind = payer_kind
     availability.court_payer_coach = payer_coach
+    availability.court_payment_status = availability.COURT_PAYMENT_UNSET
     availability.save(update_fields=[
-        "court_payer_kind", "court_payer_coach",
+        "court_payer_kind", "court_payer_coach", "court_payment_status",
     ])
     from .models import CourtBookingInfo
     booking_info, _ = CourtBookingInfo.objects.get_or_create(
@@ -1390,6 +1394,7 @@ def lesson_execution_manage(request):
 
         is_unpaid_cancellation = bool(
             status in (STATUS_RAIN_CANCELED, STATUS_REFUND_PENDING)
+            and not rain_refund_exists
             and availability.court_payment_status
             == CoachAvailability.COURT_PAYMENT_UNPAID
         )

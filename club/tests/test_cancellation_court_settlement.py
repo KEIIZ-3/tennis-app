@@ -149,6 +149,31 @@ class CancellationCourtSettlementTests(TestCase):
         self.assertEqual(first.pk, second.pk)
         self.assertEqual(RainRefund.objects.filter(availability=self.availability).count(), 1)
 
+    def test_paid_cancellation_clears_prior_unpaid_status(self):
+        self.availability.court_payment_status = CoachAvailability.COURT_PAYMENT_UNPAID
+        self.availability.save(update_fields=["court_payment_status"])
+
+        self._create_cancellation()
+
+        self.availability.refresh_from_db()
+        self.assertEqual(
+            self.availability.court_payment_status,
+            CoachAvailability.COURT_PAYMENT_UNSET,
+        )
+
+    def test_existing_refund_also_clears_stale_unpaid_status(self):
+        self._create_cancellation()
+        self.availability.court_payment_status = CoachAvailability.COURT_PAYMENT_UNPAID
+        self.availability.save(update_fields=["court_payment_status"])
+
+        self._create_cancellation()
+
+        self.availability.refresh_from_db()
+        self.assertEqual(
+            self.availability.court_payment_status,
+            CoachAvailability.COURT_PAYMENT_UNSET,
+        )
+
     def test_collector_is_required_independently_of_booking_account(self):
         request = RequestFactory().post(
             "/",
