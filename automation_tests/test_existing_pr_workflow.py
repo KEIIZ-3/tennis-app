@@ -7,6 +7,7 @@ START = (ROOT / "scripts" / "start-codex.ps1").read_text(encoding="utf-8-sig")
 AUTO = (ROOT / "scripts" / "codex-auto.ps1").read_text(encoding="utf-8-sig")
 COMMON = (ROOT / "scripts" / "common.ps1").read_text(encoding="utf-8-sig")
 PUBLISH = (ROOT / "scripts" / "publish-from-handoff.ps1").read_text(encoding="utf-8-sig")
+MERGE = (ROOT / "scripts" / "merge-pr.ps1").read_text(encoding="utf-8-sig")
 
 
 class ExistingPullRequestWorkflowTests(unittest.TestCase):
@@ -58,6 +59,11 @@ class ExistingPullRequestWorkflowTests(unittest.TestCase):
     def test_allowlist_staging_is_shared(self):
         self.assertIn('Invoke-HandoffStaging -RepositoryRoot $repoRoot', PUBLISH)
         self.assertIn('@("add", "-A", "--") + $validatedFiles.ToArray()', PUBLISH)
+
+    def test_existing_pr_merge_uses_shared_quality_gate_for_exact_head(self):
+        self.assertIn("Wait-PullRequestQualityGate", MERGE)
+        self.assertIn("-ExpectedHeadSha $pr.headRefOid", MERGE)
+        self.assertNotIn("reviewThreads(first: 100)", MERGE)
 
     def test_artifacts_are_initialized_and_report_is_preserved(self):
         self.assertIn('Move-Item -LiteralPath $reportPath -Destination $previousReportPath', COMMON)

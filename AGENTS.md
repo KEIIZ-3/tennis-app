@@ -57,7 +57,8 @@
 - 改善内容の入力は1回だけとし、「改善内容を入力してください」と表示する。
 - scripts/prompts/prompt-dev.txtの{{IMPROVEMENT}}へ入力全体を埋め込み、Codexへ自動送信する。
 - 長い運用promptをユーザーへ要求しない。
-- 通常開発のPRはpublish-from-handoff.ps1でauto-mergeを登録し、必須チェックtestとRulesetの条件成立後にGitHubへsquash mergeを委ねる。
+- 通常開発のPRは、最新head commitに対するCodexレビュー完了、未解決指摘なし、CI合格を確認後、publish-from-handoff.ps1でauto-mergeを登録し、Rulesetの条件成立後にGitHubへsquash mergeを委ねる。
+- 通常公開と既存PRのマージは共通の品質確認を使用し、レビュー未完了、指摘あり、取得失敗、タイムアウト時はマージせず停止する。
 - publish-from-handoff.ps1のcommit直前の公開前品質ゲート通過を完了条件とする。
 - CodexへGit metadata書き込み権限を要求しない。
 

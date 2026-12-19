@@ -2,7 +2,7 @@
 
 ## 概要
 
-デスクトップの「Tennis-App 開発」をダブルクリックし、改善内容だけを1回入力すると、Codexが調査、実装、テスト、差分確認、ローカルreport.mdとhandoff.jsonの作成まで進めます。Codex正常終了後、親PowerShellがhandoff.jsonに基づいてコミット、push、Draft PR作成、Ready化、squash auto-merge登録を行います。必須チェック`test`とRulesetの条件成立後、GitHubがマージし、Renderがmain更新を自動デプロイします。
+デスクトップの「Tennis-App 開発」をダブルクリックし、改善内容だけを1回入力すると、Codexが調査、実装、テスト、差分確認、ローカルreport.mdとhandoff.jsonの作成まで進めます。Codex正常終了後、親PowerShellがhandoff.jsonに基づいてコミット、push、Draft PR作成、Ready化を行います。最新head commitに対するCodexレビュー完了、未解決指摘なし、CI合格を確認してからsquash auto-mergeを登録し、Rulesetの条件成立後にGitHubがマージします。
 
 レビュー承認後は「PRマージ」をダブルクリックしてPR番号だけを入力すると、PR検証、Ready化、merge commit、main同期まで進みます。
 
@@ -88,10 +88,11 @@ start-codex.ps1はcodex-auto.ps1を起動します。Codexが正常終了しhand
 12. Codex終了後に一時promptを削除
 13. 正常終了時だけhandoff.jsonを検証
 14. 親PowerShellが許可ファイルだけをstage・commitし、通常モードは新規PR作成、既存PRモードは同じhead branchへpush
-15. pushしたhead commitを固定してsquash auto-mergeを登録
-16. report.mdのPR情報を更新し、一時的なhandoff.jsonと.pr-body.mdを削除
+15. 最新head commitに対するCodexレビュー、未解決指摘、CIを共通品質ゲートで確認
+16. pushしたhead commitを固定してsquash auto-mergeを登録
+17. report.mdのPR情報を更新し、一時的なhandoff.jsonと.pr-body.mdを削除
 
-auto-merge登録後はGitHub Actionsの必須チェック`test`とRuleset「Protect main」がマージ可否を制御します。登録後にhead commitが変わった場合は、`--match-head-commit`により意図しないcommitのマージを防止します。
+品質ゲートは最大15分間待機し、レビュー未完了、未解決指摘、CI失敗・未完了、状態取得失敗、head commit変更のいずれかではマージせず停止します。通常公開と既存PRの手動マージは同じ判定を使用します。auto-merge登録後もRuleset「Protect main」がマージ可否を制御し、`--match-head-commit`により意図しないcommitのマージを防止します。
 
 handoff.jsonの`files`には、新規・変更・削除したパスをリポジトリ相対パスで列挙します。renameはGit内部で削除と追加として表現され得るため、旧パスと新パスの両方を列挙してください。公開処理は各パスに作業ツリーの変更があることを確認し、`git add -A -- <列挙パス>`で列挙対象だけをstageします。存在しないパスは、Gitで追跡済みの削除である場合だけ許可します。stage後はrename検出を無効にした変更パス一覧をallowlistと完全一致させるため、列挙外の変更はcommitされません。
 
@@ -113,7 +114,8 @@ diff品質の判定と閾値は`common.ps1`へ集約し、Codex終了直後のwo
 - mergeableがMERGEABLE
 - merge stateがCLEAN
 - 変更要求がない
-- ステータスチェックが成功済み、neutral、skipped、またはチェックなし
+- CIチェックが1件以上あり、すべて成功済み、neutral、またはskipped
+- 最新head commitに対するCodexレビューが完了
 - 未解決レビューコメントがない
 
 確認後、DraftをReadyへ変更し、merge commit方式でマージし、ローカルmainをfast-forward同期します。作業ブランチは削除しません。

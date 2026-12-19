@@ -1,4 +1,4 @@
-﻿Set-StrictMode -Version Latest
+Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
 function Set-WorkflowUtf8 {
@@ -279,9 +279,106 @@ function Get-PullRequest {
     param([Parameter(Mandatory = $true)][int]$Number, [Parameter(Mandatory = $true)][string]$Repository)
     $json = Invoke-NativeChecked -FilePath "gh" -Arguments @(
         "pr", "view", [string]$Number, "--repo", $Repository, "--json",
-        "number,url,state,isDraft,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup"
+        "number,url,state,isDraft,headRefOid,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup"
     ) -FailureMessage "PR #${Number}を取得できませんでした。" -Quiet
     return (($json -join [Environment]::NewLine) | ConvertFrom-Json)
+}
+
+function Get-PullRequestReviewState {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][int]$Number,
+        [Parameter(Mandatory = $true)][string]$Repository
+    )
+
+    $owner, $repo = $Repository -split "/", 2
+    $query = @'
+query($owner: String!, $repo: String!, $number: Int!) {
+  repository(owner: $owner, name: $repo) {
+    pullRequest(number: $number) {
+      headRefOid
+      reviews(first: 100) {
+        nodes { author { login } state commit { oid } submittedAt }
+        pageInfo { hasNextPage }
+      }
+      reviewThreads(first: 100) {
+        nodes { isResolved }
+        pageInfo { hasNextPage }
+      }
+    }
+  }
+}
+'@
+    $json = Invoke-NativeChecked -FilePath "gh" -Arguments @(
+        "api", "graphql", "-f", "query=$query", "-F", "owner=$owner",
+        "-F", "repo=$repo", "-F", "number=$Number"
+    ) -FailureMessage "PR #${Number}のレビュー状態を取得できませんでした。" -Quiet
+    $pullRequest = (($json -join [Environment]::NewLine) | ConvertFrom-Json).data.repository.pullRequest
+    if ($null -eq $pullRequest) {
+        throw "PR #${Number}のレビュー状態を取得できませんでした。"
+    }
+    if ($pullRequest.reviews.pageInfo.hasNextPage -or $pullRequest.reviewThreads.pageInfo.hasNextPage) {
+        throw "PR #${Number}のレビューまたは指摘が100件を超えています。GitHub上で確認してください。"
+    }
+    return $pullRequest
+}
+
+function Wait-PullRequestQualityGate {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][int]$Number,
+        [Parameter(Mandatory = $true)][string]$Repository,
+        [Parameter(Mandatory = $true)][string]$ExpectedHeadSha,
+        [ValidateRange(1, 3600)][int]$TimeoutSeconds = 900,
+        [ValidateRange(1, 300)][int]$PollSeconds = 15
+    )
+
+    $deadline = [DateTimeOffset]::UtcNow.AddSeconds($TimeoutSeconds)
+    do {
+        $pr = Get-PullRequest -Number $Number -Repository $Repository
+        $reviewState = Get-PullRequestReviewState -Number $Number -Repository $Repository
+        if ($pr.state -ne "OPEN") { throw "PR #${Number}はOPENではありません。" }
+        if ($reviewState.headRefOid -ne $ExpectedHeadSha) {
+            throw "PR #${Number}のhead commitが品質確認開始時から変更されました。"
+        }
+        if ($pr.reviewDecision -eq "CHANGES_REQUESTED") {
+            throw "PR #${Number}には変更要求が残っています。"
+        }
+
+        $unresolved = @($reviewState.reviewThreads.nodes | Where-Object { -not $_.isResolved })
+        $codexReviews = @($reviewState.reviews.nodes | Where-Object {
+            $_.author.login -match '^(chatgpt-codex-connector|codex)(\[bot\])?$' -and
+            $_.commit.oid -eq $ExpectedHeadSha -and
+            $_.state -ne "DISMISSED"
+        })
+        $checks = @($pr.statusCheckRollup)
+        $failedChecks = @($checks | Where-Object {
+            ($_.conclusion -and $_.conclusion -notin @("SUCCESS", "NEUTRAL", "SKIPPED")) -or
+            ($_.state -and $_.state -notin @("SUCCESS", "PENDING", "EXPECTED"))
+        })
+        if ($failedChecks.Count -gt 0) {
+            throw "PR #${Number}のCIに失敗したチェックがあります。"
+        }
+        $pendingChecks = @($checks | Where-Object {
+            ($_.status -and $_.status -ne "COMPLETED") -or
+            ($_.state -and $_.state -ne "SUCCESS")
+        })
+
+        if ($unresolved.Count -gt 0) {
+            throw "PR #${Number}に未解決のレビュー指摘が$($unresolved.Count)件あります。"
+        }
+        if ($codexReviews.Count -gt 0 -and $checks.Count -gt 0 -and $pendingChecks.Count -eq 0) {
+            return $pr
+        }
+        if ([DateTimeOffset]::UtcNow -ge $deadline) {
+            $reasons = New-Object System.Collections.Generic.List[string]
+            if ($codexReviews.Count -eq 0) { $reasons.Add("最新head commitに対するCodexレビューが未完了") }
+            if ($checks.Count -eq 0) { $reasons.Add("CIチェックを取得できない") }
+            elseif ($pendingChecks.Count -gt 0) { $reasons.Add("CIが未完了") }
+            throw "PR #${Number}の品質確認がタイムアウトしました: $($reasons -join '、')"
+        }
+        Start-Sleep -Seconds $PollSeconds
+    } while ($true)
 }
 
 function Assert-LocalArtifactsIgnored {

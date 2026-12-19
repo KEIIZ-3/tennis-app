@@ -16,9 +16,25 @@ class PublishWorkflowTests(unittest.TestCase):
     def test_pr_is_created_as_draft_then_marked_ready(self):
         create = self.text.index("gh pr create --draft")
         ready = self.text.index('@("pr", "ready", $prUrl)')
+        quality = self.text.index("Wait-PullRequestQualityGate")
         merge = self.text.index('"pr", "merge", $prUrl')
         self.assertLess(create, ready)
-        self.assertLess(ready, merge)
+        self.assertLess(ready, quality)
+        self.assertLess(quality, merge)
+
+    def test_quality_gate_requires_current_codex_review_ci_and_no_findings(self):
+        required = (
+            "Get-PullRequestReviewState",
+            "headRefOid -ne $ExpectedHeadSha",
+            "chatgpt-codex-connector|codex",
+            "$_.commit.oid -eq $ExpectedHeadSha",
+            "$unresolved.Count -gt 0",
+            "$checks.Count -gt 0",
+            "品質確認がタイムアウトしました",
+        )
+        for value in required:
+            with self.subTest(value=value):
+                self.assertIn(value, self.common)
 
     def test_auto_merge_is_squashed_and_pinned_to_pushed_head(self):
         self.assertIn('git rev-parse HEAD', self.text)

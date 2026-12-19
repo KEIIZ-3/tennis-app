@@ -317,10 +317,13 @@ try {
         }
         Invoke-NativeChecked -FilePath "gh" -Arguments @("pr", "ready", $prUrl) `
             -FailureMessage "The Draft PR could not be marked ready for review."
+        $repository = Get-GitHubRepository
+        $publishedPrNumber = [IO.Path]::GetFileName($prUrl.TrimEnd('/'))
+        [void](Wait-PullRequestQualityGate -Number ([int]$publishedPrNumber) `
+            -Repository $repository.nameWithOwner -ExpectedHeadSha $commitSha)
         Invoke-NativeChecked -FilePath "gh" -Arguments @(
             "pr", "merge", $prUrl, "--auto", "--squash", "--match-head-commit", $commitSha
         ) -FailureMessage "Auto-merge could not be enabled for the PR."
-        $publishedPrNumber = [IO.Path]::GetFileName($prUrl.TrimEnd('/'))
     }
     $reportPath = Join-Path $repoRoot "report.md"
     if (Test-Path -LiteralPath $reportPath -PathType Leaf) {
