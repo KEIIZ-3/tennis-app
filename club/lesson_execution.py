@@ -797,6 +797,7 @@ def _mark_court_expense_refund_pending(
         RainRefund.objects.select_for_update()
         .select_related("expense")
         .filter(availability=availability)
+        .exclude(status=RainRefund.STATUS_VOIDED)
         .order_by("-id")
         .first()
     )

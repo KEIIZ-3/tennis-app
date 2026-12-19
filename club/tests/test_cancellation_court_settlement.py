@@ -4,13 +4,17 @@ from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.core.exceptions import ValidationError
 from django.test import RequestFactory, TestCase
+from django.urls import reverse
 from django.utils import timezone
 
 from club import lesson_execution
 from club.court_fee_service import calculate_availability_court_fee
 from club.expense_metadata import build_expense_note, parse_expense_note
 from club.models import MAIN_COACH_NAMES, CoachAvailability, CoachExpense, Court, RainRefund, Reservation
+from club.rain_refund_service import void_rain_refund
 from club.settlement_balance_policy import _court_transfer_allocation
+from club.settlement_balance_policy import _rain_refund_policy
+from club.settlement_models import MonthlySettlement
 
 
 class CancellationCourtSettlementTests(TestCase):
@@ -172,6 +176,68 @@ class CancellationCourtSettlementTests(TestCase):
         self.assertEqual(
             self.availability.court_payment_status,
             CoachAvailability.COURT_PAYMENT_UNSET,
+        )
+
+    def test_voided_refund_can_be_registered_again_through_request_once(self):
+        self.coaches[0].is_staff = True
+        self.coaches[0].save(update_fields=["is_staff"])
+        old_expense = self._create_cancellation()
+        old_refund = RainRefund.objects.get(expense=old_expense)
+        void_rain_refund(
+            old_expense.pk,
+            voided_by=self.coaches[0],
+            reason="誤登録のため取消",
+        )
+        self.client.force_login(self.coaches[0])
+        post_data = {
+            "year": 2026,
+            "month": 8,
+            "availability_id": self.availability.pk,
+            "action": lesson_execution.STATUS_RAIN_CANCELED,
+            "cancellation_type": lesson_execution.CANCELLATION_TYPE_RAIN,
+            "rain_booking_account": str(self.coaches[0].pk),
+            "rain_collection_coach_id": str(self.coaches[1].pk),
+            "rain_court_payer_id": str(self.coaches[2].pk),
+        }
+
+        response = self.client.post(
+            reverse("club:lesson_execution_manage"), post_data, follow=True
+        )
+
+        self.assertEqual(response.status_code, 200)
+        refunds = list(RainRefund.objects.filter(
+            availability=self.availability
+        ).order_by("id"))
+        self.assertEqual(len(refunds), 2)
+        self.assertEqual(refunds[0].pk, old_refund.pk)
+        self.assertEqual(refunds[0].status, RainRefund.STATUS_VOIDED)
+        self.assertEqual(refunds[0].void_reason, "誤登録のため取消")
+        self.assertEqual(refunds[1].status, RainRefund.STATUS_PENDING)
+        self.assertNotEqual(refunds[1].expense_id, old_expense.pk)
+        self.assertContains(response, "返金待ち")
+        policy = _rain_refund_policy(
+            2026, 8, [coach.pk for coach in self.coaches]
+        )
+        self.assertEqual(policy["pending_total"], refunds[1].amount)
+        self.assertEqual(policy["refunded_total"], 0)
+
+        self.client.post(reverse("club:lesson_execution_manage"), post_data)
+        self.assertEqual(
+            RainRefund.objects.filter(availability=self.availability).count(), 2
+        )
+        self.assertEqual(
+            RainRefund.objects.exclude(status=RainRefund.STATUS_VOIDED).filter(
+                availability=self.availability
+            ).count(),
+            1,
+        )
+
+        settlement = MonthlySettlement.objects.get(year=2026, month=8)
+        settlement.status = MonthlySettlement.STATUS_CLOSED
+        settlement.save(update_fields=["status"])
+        self.client.post(reverse("club:lesson_execution_manage"), post_data)
+        self.assertEqual(
+            RainRefund.objects.filter(availability=self.availability).count(), 2
         )
 
     def test_collector_is_required_independently_of_booking_account(self):
