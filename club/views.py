@@ -1775,6 +1775,7 @@ def lesson_calendar_view(request):
     user_waitlist_by_availability = display_data["user_waitlist_by_availability"]
     user_fixed_lesson_waitlist_map = display_data["user_fixed_lesson_waitlist_map"]
     paid_availability_ids = display_data["paid_availability_ids"]
+    rain_refund_availability_ids = display_data["rain_refund_availability_ids"]
     is_coach_calendar = bool(
         request.user.is_authenticated
         and (_is_coach_user(request.user) or _is_staff_like(request.user))
@@ -2054,6 +2055,7 @@ def lesson_calendar_view(request):
             if (
                 availability.court_payment_status
                 == CoachAvailability.COURT_PAYMENT_UNPAID
+                and availability.pk not in rain_refund_availability_ids
             ):
                 if is_rain_canceled:
                     court_payment_label = "未払い中止・回収不要"

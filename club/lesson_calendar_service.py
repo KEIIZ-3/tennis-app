@@ -10,6 +10,7 @@ from .models import (
     FixedLessonCanceledOccurrence,
     LessonWaitlist,
     Reservation,
+    RainRefund,
     TicketPurchaseReservation,
 )
 from .court_transfer_service import court_transfer_availability_id
@@ -276,6 +277,12 @@ def build_lesson_calendar_display_data(*, user, target_year, target_month, month
         if (availability_id := court_transfer_availability_id(expense))
         in availability_ids
     }
+    rain_refund_availability_ids = set(
+        RainRefund.objects.filter(
+            availability_id__in=availability_ids,
+            status__in=(RainRefund.STATUS_PENDING, RainRefund.STATUS_REFUNDED),
+        ).values_list("availability_id", flat=True)
+    )
     availabilities_by_schedule = {}
     for availability in availability_list:
         key = (availability.coach_id, availability.lesson_type, availability.start_at, availability.end_at)
@@ -303,6 +310,7 @@ def build_lesson_calendar_display_data(*, user, target_year, target_month, month
         "fixed_lesson_list": fixed_lesson_list,
         "availability_list": availability_list,
         "paid_availability_ids": paid_availability_ids,
+        "rain_refund_availability_ids": rain_refund_availability_ids,
         "availabilities_by_schedule": availabilities_by_schedule,
         "reservations_by_availability": reservations_by_availability,
         "reservations_by_fixed_occurrence": reservations_by_fixed_occurrence,
