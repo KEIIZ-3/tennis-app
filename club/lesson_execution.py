@@ -167,6 +167,7 @@ def non_occupying_availability_ids(availabilities):
     refund_availability_ids = set(
         RainRefund.objects.filter(
             availability_id__in=availability_ids,
+            status__in=(RainRefund.STATUS_PENDING, RainRefund.STATUS_REFUNDED),
         ).values_list("availability_id", flat=True)
     )
     cancellation_statuses = {
@@ -378,6 +379,7 @@ def missing_rain_refund_rows(year, month):
             lesson_date__gte=_month_range(year, month)[0],
             lesson_date__lt=_month_range(year, month)[1],
             availability_id__isnull=False,
+            status__in=(RainRefund.STATUS_PENDING, RainRefund.STATUS_REFUNDED),
         ).values_list("availability_id", flat=True)
     )
     rows = []
@@ -1341,6 +1343,7 @@ def lesson_execution_manage(request):
             lesson_date__gte=month_start,
             lesson_date__lt=next_month,
             availability_id__isnull=False,
+            status__in=(RainRefund.STATUS_PENDING, RainRefund.STATUS_REFUNDED),
         ).select_related(
             "expense", "booking_account_coach", "collection_coach", "payer_coach"
         ).order_by("id")

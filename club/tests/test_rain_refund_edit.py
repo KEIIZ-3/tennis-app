@@ -9,6 +9,7 @@ from django.utils import timezone
 
 from club import lesson_execution
 from club.expense_metadata import build_expense_note, parse_expense_note
+from club.lesson_calendar_service import build_lesson_calendar_display_data
 from club.lesson_execution_storage import save_status
 from club.models import CoachAvailability, CoachExpense, Court, FixedLesson, RainRefund, Reservation
 from club.rain_refund_service import update_pending_rain_refund
@@ -175,6 +176,74 @@ class RainRefundEditTests(TestCase):
         self.settlement.status = MonthlySettlement.STATUS_CLOSED
         self.settlement.save(update_fields=["status"])
         self.assertNotContains(self._member_list(), "中止情報を修正")
+
+    def test_refund_lifecycle_is_consistent_across_execution_calendar_and_accounting(self):
+        self.client.force_login(self.coaches[0])
+        month_start, next_month = lesson_execution._month_range(2026, 8)
+        cases = (
+            (RainRefund.STATUS_PENDING, lesson_execution.STATUS_REFUND_PENDING, "返金待ち", True),
+            (RainRefund.STATUS_REFUNDED, lesson_execution.STATUS_REFUNDED, "返金済み", True),
+            (RainRefund.STATUS_VOIDED, lesson_execution.STATUS_REFUND_PENDING, "未払い中止・回収不要", False),
+        )
+
+        for refund_status, execution_status, expected_label, is_active in cases:
+            with self.subTest(refund_status=refund_status):
+                self.refund.status = refund_status
+                self.refund.save(update_fields=["status", "updated_at"])
+                save_status(
+                    self.settlement,
+                    lesson_execution._availability_key(self.availability),
+                    execution_status,
+                    self.coaches[0],
+                    cancellation_type=lesson_execution.CANCELLATION_TYPE_RAIN,
+                )
+                self.availability.court_payment_status = (
+                    CoachAvailability.COURT_PAYMENT_UNSET
+                    if is_active
+                    else CoachAvailability.COURT_PAYMENT_UNPAID
+                )
+                self.availability.save(update_fields=["court_payment_status"])
+
+                response = self.client.get(
+                    reverse("club:lesson_execution_manage"),
+                    {"year": 2026, "month": 8},
+                )
+                row = next(
+                    item for item in response.context["rows"]
+                    if item["availability"].pk == self.availability.pk
+                )
+                self.assertEqual(row["court_status_label"], expected_label)
+
+                calendar_data = build_lesson_calendar_display_data(
+                    user=self.coaches[0],
+                    target_year=2026,
+                    target_month=8,
+                    month_start=month_start,
+                    next_month=next_month,
+                )
+                self.assertEqual(
+                    self.availability.pk in calendar_data["rain_refund_availability_ids"],
+                    is_active,
+                )
+
+                policy = _rain_refund_policy(
+                    2026, 8, [coach.pk for coach in self.coaches]
+                )
+                self.assertEqual(
+                    policy["pending_total"] + policy["refunded_total"],
+                    2400 if is_active else 0,
+                )
+
+    def test_voided_refund_is_missing_and_can_be_registered_again(self):
+        self.refund.status = RainRefund.STATUS_VOIDED
+        self.refund.save(update_fields=["status", "updated_at"])
+
+        rows = lesson_execution.missing_rain_refund_rows(2026, 8)
+
+        self.assertEqual(
+            [row["availability_id"] for row in rows],
+            [self.availability.pk],
+        )
 
     def test_member_list_uses_fixed_occurrence_availability_id(self):
         lesson_date = timezone.localtime(self.availability.start_at).date()
