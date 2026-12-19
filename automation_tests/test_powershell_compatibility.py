@@ -1,0 +1,155 @@
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+COMMON_SCRIPT = ROOT / "scripts" / "common.ps1"
+WINDOWS_POWERSHELL = shutil.which("powershell.exe")
+ANY_POWERSHELL = WINDOWS_POWERSHELL or shutil.which("pwsh")
+
+
+class PowerShellEncodingTests(unittest.TestCase):
+    def test_scripts_with_non_ascii_text_have_utf8_bom(self):
+        for path in sorted((ROOT / "scripts").rglob("*.ps1")):
+            content = path.read_bytes()
+            if any(byte >= 0x80 for byte in content):
+                with self.subTest(path=path.relative_to(ROOT)):
+                    self.assertTrue(content.startswith(b"\xef\xbb\xbf"))
+
+    def test_windows_powershell_entrypoints_have_utf8_bom(self):
+        for name in ("common.ps1", "publish-from-handoff.ps1", "merge-pr.ps1"):
+            with self.subTest(name=name):
+                self.assertTrue((ROOT / "scripts" / name).read_bytes().startswith(b"\xef\xbb\xbf"))
+
+
+@unittest.skipUnless(ANY_POWERSHELL, "PowerShell is required")
+class PowerShellQualityGateTests(unittest.TestCase):
+    def run_script(self, body):
+        with tempfile.NamedTemporaryFile(
+            prefix=".powershell-test-", suffix=".ps1", dir=ROOT, delete=False
+        ) as handle:
+            script = Path(handle.name)
+            handle.write(body.encode("utf-8-sig"))
+        try:
+            return subprocess.run(
+                [ANY_POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(script)],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+            )
+        finally:
+            script.unlink(missing_ok=True)
+
+    def test_checkrun_and_statuscontext_states_execute_without_missing_property_errors(self):
+        common = str(COMMON_SCRIPT).replace("'", "''")
+        body = f"""
+. '{common}'
+$cases = @(
+    @(@{{ status = 'COMPLETED'; conclusion = 'SUCCESS' }}, 0, 0),
+    @(@{{ status = 'COMPLETED'; conclusion = 'FAILURE' }}, 1, 0),
+    @(@{{ status = 'IN_PROGRESS'; conclusion = $null }}, 0, 1),
+    @(@{{ state = 'SUCCESS' }}, 0, 0),
+    @(@{{ state = 'FAILURE' }}, 1, 0),
+    @(@{{ state = 'PENDING' }}, 0, 1)
+)
+foreach ($case in $cases) {{
+    $summary = Get-PullRequestCheckSummary -Checks @([PSCustomObject]$case[0])
+    if ($summary.FailedCount -ne $case[1] -or $summary.PendingCount -ne $case[2]) {{ exit 2 }}
+}}
+"""
+        result = self.run_script(body)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def run_gate_case(self, *, checks, codex_review=True, unresolved=False):
+        common = str(COMMON_SCRIPT).replace("'", "''")
+        checks_json = json.dumps(checks, ensure_ascii=True).replace("'", "''")
+        review = "@([PSCustomObject]@{ author = [PSCustomObject]@{ login = 'codex' }; commit = [PSCustomObject]@{ oid = 'head' }; state = 'APPROVED' })" if codex_review else "@()"
+        thread = "@([PSCustomObject]@{ isResolved = $false })" if unresolved else "@()"
+        body = f"""
+. '{common}'
+$script:checks = ConvertFrom-Json '{checks_json}'
+function Get-PullRequest {{
+    [PSCustomObject]@{{ state = 'OPEN'; reviewDecision = $null; statusCheckRollup = @($script:checks) }}
+}}
+function Get-PullRequestReviewState {{
+    [PSCustomObject]@{{ headRefOid = 'head'; reviews = [PSCustomObject]@{{ nodes = {review} }}; reviewThreads = [PSCustomObject]@{{ nodes = {thread} }} }}
+}}
+try {{
+    Wait-PullRequestQualityGate -Number 1 -Repository 'owner/repo' -ExpectedHeadSha 'head' -TimeoutSeconds 1 -PollSeconds 1 | Out-Null
+    'SUCCESS'
+}} catch {{
+    $message = $_.Exception.Message
+    if ($message -match 'CIに失敗') {{ 'FAILED_CI' }}
+    elseif ($message -match 'CIチェックを取得できない') {{ 'MISSING_CI' }}
+    elseif ($message -match 'Codexレビューが未完了') {{ 'MISSING_CODEX_REVIEW' }}
+    elseif ($message -match 'CIが未完了') {{ 'RUNNING_CI' }}
+    elseif ($message -match '未解決のレビュー指摘') {{ 'UNRESOLVED_REVIEW' }}
+    else {{ 'UNEXPECTED_ERROR'; exit 3 }}
+}}
+"""
+        return self.run_script(body)
+
+    def test_quality_gate_success(self):
+        result = self.run_gate_case(checks=[{"status": "COMPLETED", "conclusion": "SUCCESS"}])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("SUCCESS", result.stdout)
+
+    def test_quality_gate_reports_failed_ci(self):
+        result = self.run_gate_case(checks=[{"state": "FAILURE"}])
+        self.assertIn("FAILED_CI", result.stdout)
+
+    def test_quality_gate_reports_running_ci(self):
+        result = self.run_gate_case(checks=[{"status": "IN_PROGRESS", "conclusion": None}])
+        self.assertIn("RUNNING_CI", result.stdout)
+
+    def test_quality_gate_reports_missing_ci(self):
+        result = self.run_gate_case(checks=[])
+        self.assertIn("MISSING_CI", result.stdout)
+
+    def test_quality_gate_reports_missing_codex_review(self):
+        result = self.run_gate_case(
+            checks=[{"state": "SUCCESS"}], codex_review=False
+        )
+        self.assertIn("MISSING_CODEX_REVIEW", result.stdout)
+
+    def test_quality_gate_reports_unresolved_review_thread(self):
+        result = self.run_gate_case(
+            checks=[{"state": "SUCCESS"}], unresolved=True
+        )
+        self.assertIn("UNRESOLVED_REVIEW", result.stdout)
+
+
+@unittest.skipUnless(WINDOWS_POWERSHELL, "Windows PowerShell 5.1 is required")
+class WindowsPowerShell51Tests(unittest.TestCase):
+    def test_windows_powershell_51_parses_all_scripts(self):
+        command = """
+if ($PSVersionTable.PSVersion.Major -ne 5 -or $PSVersionTable.PSVersion.Minor -ne 1) { exit 3 }
+$failed = $false
+Get-ChildItem -LiteralPath scripts -Filter *.ps1 -Recurse | ForEach-Object {
+    $tokens = $null; $errors = $null
+    [void][Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$errors)
+    if ($errors.Count -gt 0) { $failed = $true; $errors | ForEach-Object { Write-Error $_.Message } }
+}
+if ($failed) { exit 4 }
+"""
+        result = subprocess.run(
+            [WINDOWS_POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

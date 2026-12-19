@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [switch]$FunctionsOnly,
     [ValidateRange(1, [int]::MaxValue)][int]$PrNumber,
