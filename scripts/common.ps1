@@ -301,6 +301,10 @@ query($owner: String!, $repo: String!, $number: Int!) {
         nodes { author { login } state commit { oid } submittedAt }
         pageInfo { hasNextPage }
       }
+      comments(first: 100) {
+        nodes { author { login } body }
+        pageInfo { hasNextPage }
+      }
       reviewThreads(first: 100) {
         nodes { isResolved }
         pageInfo { hasNextPage }
@@ -317,10 +321,49 @@ query($owner: String!, $repo: String!, $number: Int!) {
     if ($null -eq $pullRequest) {
         throw "PR #${Number}のレビュー状態を取得できませんでした。"
     }
-    if ($pullRequest.reviews.pageInfo.hasNextPage -or $pullRequest.reviewThreads.pageInfo.hasNextPage) {
-        throw "PR #${Number}のレビューまたは指摘が100件を超えています。GitHub上で確認してください。"
+    if ($pullRequest.reviews.pageInfo.hasNextPage -or $pullRequest.comments.pageInfo.hasNextPage -or $pullRequest.reviewThreads.pageInfo.hasNextPage) {
+        throw "PR #${Number}のレビュー、コメント、または指摘が100件を超えています。GitHub上で確認してください。"
     }
     return $pullRequest
+}
+
+function Test-CodexReviewSummary {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][AllowEmptyCollection()][object[]]$Comments,
+        [Parameter(Mandatory = $true)][string]$ExpectedHeadSha
+    )
+
+    foreach ($comment in $Comments) {
+        if ($comment.author.login -notmatch '^(chatgpt-codex-connector|codex)(\[bot\])?$') {
+            continue
+        }
+        $match = [regex]::Match(
+            [string]$comment.body,
+            '<!--\s*codex-review-state:v1\s+(\{.*?\})\s*-->',
+            [Text.RegularExpressions.RegexOptions]::Singleline
+        )
+        if (-not $match.Success) {
+            continue
+        }
+        try {
+            $summary = $match.Groups[1].Value | ConvertFrom-Json -ErrorAction Stop
+        }
+        catch {
+            continue
+        }
+        $codeReview = $summary.code_review
+        if (
+            $null -ne $codeReview -and
+            [string]$codeReview.commit_sha -eq $ExpectedHeadSha -and
+            [string]$codeReview.status -eq "completed" -and
+            $codeReview.has_unresolved_findings -is [bool] -and
+            -not $codeReview.has_unresolved_findings
+        ) {
+            return $true
+        }
+    }
+    return $false
 }
 
 function Get-PullRequestCheckSummary {
@@ -393,6 +436,7 @@ function Wait-PullRequestQualityGate {
             $_.commit.oid -eq $ExpectedHeadSha -and
             $_.state -ne "DISMISSED"
         })
+        $hasCodexReviewSummary = Test-CodexReviewSummary -Comments @($reviewState.comments.nodes) -ExpectedHeadSha $ExpectedHeadSha
         $checks = @($pr.statusCheckRollup)
         $checkSummary = Get-PullRequestCheckSummary -Checks $checks
         if ($checkSummary.FailedCount -gt 0) {
@@ -402,12 +446,12 @@ function Wait-PullRequestQualityGate {
         if ($unresolved.Count -gt 0) {
             throw "PR #${Number}に未解決のレビュー指摘が$($unresolved.Count)件あります。"
         }
-        if ($codexReviews.Count -gt 0 -and $checks.Count -gt 0 -and $checkSummary.PendingCount -eq 0) {
+        if (($codexReviews.Count -gt 0 -or $hasCodexReviewSummary) -and $checks.Count -gt 0 -and $checkSummary.PendingCount -eq 0) {
             return $pr
         }
         if ([DateTimeOffset]::UtcNow -ge $deadline) {
             $reasons = New-Object System.Collections.Generic.List[string]
-            if ($codexReviews.Count -eq 0) { $reasons.Add("最新head commitに対するCodexレビューが未完了") }
+            if ($codexReviews.Count -eq 0 -and -not $hasCodexReviewSummary) { $reasons.Add("最新head commitに対するCodexレビューが未完了") }
             if ($checks.Count -eq 0) { $reasons.Add("CIチェックを取得できない") }
             elseif ($checkSummary.PendingCount -gt 0) { $reasons.Add("CIが未完了") }
             throw "PR #${Number}の品質確認がタイムアウトしました: $($reasons -join '、')"
