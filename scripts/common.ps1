@@ -335,11 +335,23 @@ function Test-CodexReviewSummary {
     )
 
     foreach ($comment in $Comments) {
-        if ($comment.author.login -notmatch '^(chatgpt-codex-connector|codex)(\[bot\])?$') {
+        if ($null -eq $comment) {
             continue
         }
+        $commentPropertyNames = @($comment.PSObject.Properties | ForEach-Object { $_.Name })
+        if ($commentPropertyNames -notcontains "author" -or $null -eq $comment.author) {
+            continue
+        }
+        $authorPropertyNames = @($comment.author.PSObject.Properties | ForEach-Object { $_.Name })
+        if (
+            $authorPropertyNames -notcontains "login" -or
+            [string]$comment.author.login -notmatch '^(chatgpt-codex-connector|codex)(\[bot\])?$'
+        ) {
+            continue
+        }
+        $body = if ($commentPropertyNames -contains "body") { [string]$comment.body } else { "" }
         $match = [regex]::Match(
-            [string]$comment.body,
+            $body,
             '<!--\s*codex-review-state:v1\s+(\{.*?\})\s*-->',
             [Text.RegularExpressions.RegexOptions]::Singleline
         )
@@ -352,9 +364,19 @@ function Test-CodexReviewSummary {
         catch {
             continue
         }
+        if ($null -eq $summary) {
+            continue
+        }
+        $summaryPropertyNames = @($summary.PSObject.Properties | ForEach-Object { $_.Name })
+        if ($summaryPropertyNames -notcontains "code_review" -or $null -eq $summary.code_review) {
+            continue
+        }
         $codeReview = $summary.code_review
+        $codeReviewPropertyNames = @($codeReview.PSObject.Properties | ForEach-Object { $_.Name })
         if (
-            $null -ne $codeReview -and
+            $codeReviewPropertyNames -contains "commit_sha" -and
+            $codeReviewPropertyNames -contains "status" -and
+            $codeReviewPropertyNames -contains "has_unresolved_findings" -and
             [string]$codeReview.commit_sha -eq $ExpectedHeadSha -and
             [string]$codeReview.status -eq "completed" -and
             $codeReview.has_unresolved_findings -is [bool] -and
@@ -432,8 +454,16 @@ function Wait-PullRequestQualityGate {
 
         $unresolved = @($reviewState.reviewThreads.nodes | Where-Object { -not $_.isResolved })
         $codexReviews = @($reviewState.reviews.nodes | Where-Object {
-            $_.author.login -match '^(chatgpt-codex-connector|codex)(\[bot\])?$' -and
+            $null -ne $_ -and
+            @($_.PSObject.Properties | ForEach-Object { $_.Name }) -contains "author" -and
+            $null -ne $_.author -and
+            @($_.author.PSObject.Properties | ForEach-Object { $_.Name }) -contains "login" -and
+            [string]$_.author.login -match '^(chatgpt-codex-connector|codex)(\[bot\])?$' -and
+            @($_.PSObject.Properties | ForEach-Object { $_.Name }) -contains "commit" -and
+            $null -ne $_.commit -and
+            @($_.commit.PSObject.Properties | ForEach-Object { $_.Name }) -contains "oid" -and
             $_.commit.oid -eq $ExpectedHeadSha -and
+            @($_.PSObject.Properties | ForEach-Object { $_.Name }) -contains "state" -and
             $_.state -ne "DISMISSED"
         })
         $hasCodexReviewSummary = Test-CodexReviewSummary -Comments @($reviewState.comments.nodes) -ExpectedHeadSha $ExpectedHeadSha
