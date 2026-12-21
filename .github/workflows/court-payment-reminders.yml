@@ -1,0 +1,35 @@
+name: Court payment reminders
+
+on:
+  schedule:
+    # GitHub Actions cron is UTC. 00:00 UTC is 09:00 JST.
+    - cron: "0 0 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: court-payment-reminders
+  cancel-in-progress: false
+
+jobs:
+  notify:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Trigger reminder job
+        env:
+          REMINDER_URL: ${{ secrets.COURT_PAYMENT_REMINDER_URL }}
+          REMINDER_TOKEN: ${{ secrets.COURT_PAYMENT_REMINDER_TOKEN }}
+        shell: bash
+        run: |
+          if [[ -z "$REMINDER_URL" || -z "$REMINDER_TOKEN" ]]; then
+            echo "Required reminder secrets are not configured."
+            exit 1
+          fi
+          curl --fail-with-body --silent --show-error \
+            --retry 2 --retry-all-errors --max-time 120 \
+            --request POST \
+            --header "Authorization: Bearer ${REMINDER_TOKEN}" \
+            --header "Accept: application/json" \
+            "$REMINDER_URL"

@@ -18,6 +18,7 @@ from . import ticket_purchase_reservation_views
 from . import shop_views
 from . import completed_lesson_views
 from . import court_payment_list
+from . import court_payment_reminder_endpoint
 
 app_name = "club"
 
@@ -28,6 +29,11 @@ urlpatterns = [
     path("profile/complete/", views.profile_complete_view, name="profile_complete"),
     path("logout/", views.logout_view, name="logout"),
     path("healthz/", views.healthz, name="healthz"),
+    path(
+        "api/jobs/court-payment-reminders/",
+        court_payment_reminder_endpoint.run,
+        name="court_payment_reminder_job",
+    ),
     path("admin-dashboard/", admin_dashboard.admin_dashboard, name="admin_dashboard"),
     path("analytics/", analytics_dashboard.analytics_dashboard, name="analytics_dashboard"),
     path("lesson-calendar/", views.lesson_calendar_view, name="lesson_calendar"),
