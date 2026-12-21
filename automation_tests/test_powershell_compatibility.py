@@ -13,6 +13,12 @@ ANY_POWERSHELL = WINDOWS_POWERSHELL or shutil.which("pwsh")
 
 
 class PowerShellEncodingTests(unittest.TestCase):
+    def test_scripts_do_not_have_duplicate_utf8_bom(self):
+        duplicate_bom = b"\xef\xbb\xbf" * 2
+        for path in sorted((ROOT / "scripts").rglob("*.ps1")):
+            with self.subTest(path=path.relative_to(ROOT)):
+                self.assertFalse(path.read_bytes().startswith(duplicate_bom))
+
     def test_scripts_with_non_ascii_text_have_utf8_bom(self):
         for path in sorted((ROOT / "scripts").rglob("*.ps1")):
             content = path.read_bytes()
