@@ -92,7 +92,7 @@ start-codex.ps1はcodex-auto.ps1を起動します。Codexが正常終了しhand
 16. pushしたhead commitを固定してsquash auto-mergeを登録
 17. report.mdのPR情報を更新し、一時的なhandoff.jsonと.pr-body.mdを削除
 
-品質ゲートは最大15分間待機し、レビュー未完了、未解決指摘、CI失敗・未完了、状態取得失敗、head commit変更のいずれかではマージせず停止します。通常公開と既存PRの手動マージは同じ判定を使用します。auto-merge登録後もRuleset「Protect main」がマージ可否を制御し、`--match-head-commit`により意図しないcommitのマージを防止します。
+品質ゲートは最大15分間待機し、最新head commitに対する正式なCodexレビュー、または検証済みCodex Botが投稿した`codex-review-state:v1`サマリー（レビュー完了かつ未解決指摘なし）を完了証跡として扱います。レビュー未完了、未解決指摘、CI失敗・未完了、状態取得失敗、head commit変更のいずれかではマージせず停止します。通常公開と既存PRの手動マージは同じ判定を使用します。auto-merge登録後もRuleset「Protect main」がマージ可否を制御し、`--match-head-commit`により意図しないcommitのマージを防止します。
 
 handoff.jsonの`files`には、新規・変更・削除したパスをリポジトリ相対パスで列挙します。renameはGit内部で削除と追加として表現され得るため、旧パスと新パスの両方を列挙してください。公開処理は各パスに作業ツリーの変更があることを確認し、`git add -A -- <列挙パス>`で列挙対象だけをstageします。存在しないパスは、Gitで追跡済みの削除である場合だけ許可します。stage後はrename検出を無効にした変更パス一覧をallowlistと完全一致させるため、列挙外の変更はcommitされません。
 
