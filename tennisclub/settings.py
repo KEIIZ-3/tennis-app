@@ -190,6 +190,9 @@ LINE_NOTIFY_TOKEN = os.environ.get("LINE_NOTIFY_TOKEN", "")
 LINE_CHANNEL_ACCESS_TOKEN = os.environ.get("LINE_CHANNEL_ACCESS_TOKEN", "")
 LINE_CHANNEL_SECRET = os.environ.get("LINE_CHANNEL_SECRET", "")
 LINE_TO_USER_ID = os.environ.get("LINE_TO_USER_ID", "")
+COURT_PAYMENT_REMINDER_TOKEN = os.environ.get(
+    "COURT_PAYMENT_REMINDER_TOKEN", ""
+).strip()
 
 # ----------------------------
 # LINE Login
