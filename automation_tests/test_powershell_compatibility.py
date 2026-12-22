@@ -73,16 +73,24 @@ foreach ($case in $cases) {{
         result = self.run_script(body)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def run_gate_case(self, *, checks, codex_review=True, unresolved=False, comments=None):
+    def run_gate_case(
+        self, *, checks, codex_review=True, reviews=None, unresolved=False, comments=None
+    ):
         common = str(COMMON_SCRIPT).replace("'", "''")
         checks_json = json.dumps(checks, ensure_ascii=True).replace("'", "''")
-        review = "@([PSCustomObject]@{ author = [PSCustomObject]@{ login = 'codex' }; commit = [PSCustomObject]@{ oid = 'head' }; state = 'APPROVED' })" if codex_review else "@()"
+        if reviews is not None:
+            reviews_json = json.dumps(reviews, ensure_ascii=True).replace("'", "''")
+            review = "@($script:reviews)"
+        else:
+            reviews_json = "[]"
+            review = "@([PSCustomObject]@{ author = [PSCustomObject]@{ login = 'codex' }; commit = [PSCustomObject]@{ oid = 'head' }; state = 'APPROVED' })" if codex_review else "@()"
         thread = "@([PSCustomObject]@{ isResolved = $false })" if unresolved else "@()"
         comments_json = json.dumps(comments or [], ensure_ascii=True).replace("'", "''")
         body = f"""
 . '{common}'
 $script:checks = ConvertFrom-Json '{checks_json}'
 $script:comments = ConvertFrom-Json '{comments_json}'
+$script:reviews = ConvertFrom-Json '{reviews_json}'
 function Get-PullRequest {{
     [PSCustomObject]@{{ state = 'OPEN'; reviewDecision = $null; statusCheckRollup = @($script:checks) }}
 }}
@@ -185,6 +193,46 @@ try {{
                         }
                     ],
                 )
+                self.assertIn("MISSING_CODEX_REVIEW", result.stdout)
+
+    def test_quality_gate_skips_comments_and_reviews_with_null_authors(self):
+        result = self.run_gate_case(
+            checks=[{"state": "SUCCESS"}],
+            reviews=[
+                {"author": None, "commit": {"oid": "head"}, "state": "APPROVED"},
+                {
+                    "author": {"login": "codex"},
+                    "commit": {"oid": "head"},
+                    "state": "APPROVED",
+                },
+            ],
+            comments=[{"author": None, "body": "ignored"}],
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("SUCCESS", result.stdout)
+
+    def test_quality_gate_rejects_malformed_or_incomplete_codex_summary_json(self):
+        bodies = (
+            '<!-- codex-review-state:v1 {invalid json} -->',
+            '<!-- codex-review-state:v1 null -->',
+            '<!-- codex-review-state:v1 {} -->',
+            '<!-- codex-review-state:v1 {"code_review":{}} -->',
+            '<!-- codex-review-state:v1 '
+            '{"code_review":{"commit_sha":"head","status":"completed"}} -->',
+        )
+        for body in bodies:
+            with self.subTest(body=body):
+                result = self.run_gate_case(
+                    checks=[{"state": "SUCCESS"}],
+                    codex_review=False,
+                    comments=[
+                        {
+                            "author": {"login": "chatgpt-codex-connector[bot]"},
+                            "body": body,
+                        }
+                    ],
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn("MISSING_CODEX_REVIEW", result.stdout)
 
     def test_quality_gate_reports_unresolved_review_thread(self):
