@@ -179,6 +179,112 @@ function Invoke-HandoffStaging {
     }
 }
 
+function Test-HostedReviewGateEnforced {
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)][string]$Repository)
+
+    try {
+        # Only active rules for main are returned by this endpoint. Refuse
+        # early registration when evidence is missing or incomplete.
+        $rawRules = Invoke-NativeChecked -FilePath "gh" -Arguments @(
+            "api", "repos/$Repository/rules/branches/main?per_page=100"
+        ) -FailureMessage "Unable to read active main rules." -Quiet
+        $rules = @(($rawRules -join [Environment]::NewLine) | ConvertFrom-Json -ErrorAction Stop)
+        if ($rules.Count -eq 0 -or $rules.Count -ge 100) { return $false }
+
+        # Determine the expected GitHub Actions app ID from the existing CI
+        # check, rather than trusting an arbitrary status source.
+        $rawChecks = Invoke-NativeChecked -FilePath "gh" -Arguments @(
+            "api", "repos/$Repository/commits/main/check-runs?check_name=test&per_page=100"
+        ) -FailureMessage "Unable to identify the CI check source." -Quiet
+        $checks = ($rawChecks -join [Environment]::NewLine) | ConvertFrom-Json -ErrorAction Stop
+        $appIds = @($checks.check_runs | Where-Object {
+            $null -ne $_.app -and $_.app.slug -eq "github-actions" -and $_.name -eq "test"
+        } | ForEach-Object { [long]$_.app.id } | Select-Object -Unique)
+        if ($appIds.Count -ne 1 -or $appIds[0] -le 0) { return $false }
+
+        foreach ($rule in $rules) {
+            if ($null -eq $rule -or $rule.type -ne "required_status_checks" -or
+                $rule.ruleset_source_type -ne "Repository" -or $rule.ruleset_source -ne $Repository) {
+                continue
+            }
+            $required = @($rule.parameters.required_status_checks)
+            $hasCI = @($required | Where-Object { $_.context -eq "test" }).Count -gt 0
+            $hasReviewGate = @($required | Where-Object {
+                $_.context -eq "codex-review-gate" -and
+                $_.PSObject.Properties.Name -contains "integration_id" -and
+                $null -ne $_.integration_id -and [long]$_.integration_id -eq $appIds[0]
+            }).Count -gt 0
+            if (-not ($hasCI -and $hasReviewGate)) { continue }
+
+            # Require GitHub's native conversation-resolution rule as well,
+            # because it protects against new unresolved threads between
+            # hosted status evaluations.
+            $threadRule = @($rules | Where-Object {
+                $_.type -eq "pull_request" -and $_.ruleset_id -eq $rule.ruleset_id -and
+                $_.parameters.PSObject.Properties.Name -contains "required_review_thread_resolution" -and
+                $_.parameters.required_review_thread_resolution -is [bool] -and
+                $_.parameters.required_review_thread_resolution
+            })
+            if ($threadRule.Count -eq 0) { continue }
+
+            $rawRuleset = Invoke-NativeChecked -FilePath "gh" -Arguments @(
+                "api", "repos/$Repository/rulesets/$($rule.ruleset_id)"
+            ) -FailureMessage "Unable to verify main ruleset enforcement." -Quiet
+            $ruleset = ($rawRuleset -join [Environment]::NewLine) | ConvertFrom-Json -ErrorAction Stop
+            if ($ruleset.enforcement -eq "active" -and
+                $ruleset.PSObject.Properties.Name -contains "bypass_actors" -and
+                $ruleset.bypass_actors -is [System.Array] -and $ruleset.bypass_actors.Count -eq 0) {
+                return $true
+            }
+        }
+    }
+    catch {
+        Write-Warning "GitHub-hosted review enforcement could not be verified. Using the existing local policy."
+    }
+    return $false
+}
+
+function Register-HandoffAutoMerge {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string]$Repository,
+        [Parameter(Mandatory = $true)][int]$Number,
+        [Parameter(Mandatory = $true)][string]$ExpectedHeadSha,
+        [switch]$ExistingPr
+    )
+
+    $hosted = Test-HostedReviewGateEnforced -Repository $Repository
+    if (-not $hosted) {
+        if ($ExistingPr) { return "not_requested" }
+        # Preserve the previous fail-closed workflow until the hosted gate
+        # is demonstrably required by GitHub.
+        [void](Wait-PullRequestQualityGate -Number $Number -Repository $Repository -ExpectedHeadSha $ExpectedHeadSha)
+    }
+
+    $rawPr = Invoke-NativeChecked -FilePath "gh" -Arguments @(
+        "pr", "view", [string]$Number, "--repo", $Repository, "--json",
+        "state,isDraft,baseRefName,headRefOid,autoMergeRequest"
+    ) -FailureMessage "Unable to verify the pull request before auto-merge." -Quiet
+    $pr = ($rawPr -join [Environment]::NewLine) | ConvertFrom-Json -ErrorAction Stop
+    if ($pr.headRefOid -ne $ExpectedHeadSha -or $pr.state -ne "OPEN" -or $pr.baseRefName -ne "main") {
+        throw "PR #$Number changed or no longer targets main; auto-merge was not registered."
+    }
+    if ($pr.isDraft -ne $false) {
+        if ($ExistingPr) { return "not_requested" }
+        throw "The pull request is not ready for review."
+    }
+    if ($null -ne $pr.autoMergeRequest) { return "already_enabled" }
+
+    # No --admin, no direct merge, no branch deletion. GitHub enforces its
+    # required checks before executing the native auto-merge request.
+    Invoke-NativeChecked -FilePath "gh" -Arguments @(
+        "pr", "merge", [string]$Number, "--repo", $Repository,
+        "--auto", "--squash", "--match-head-commit", $ExpectedHeadSha
+    ) -FailureMessage "Auto-merge could not be enabled for the PR." | Out-Host
+    return "registered"
+}
+
 if ($FunctionsOnly) {
     return
 }
@@ -317,14 +423,11 @@ try {
         }
         Invoke-NativeChecked -FilePath "gh" -Arguments @("pr", "ready", $prUrl) `
             -FailureMessage "The Draft PR could not be marked ready for review."
-        $repository = Get-GitHubRepository
         $publishedPrNumber = [IO.Path]::GetFileName($prUrl.TrimEnd('/'))
-        [void](Wait-PullRequestQualityGate -Number ([int]$publishedPrNumber) `
-            -Repository $repository.nameWithOwner -ExpectedHeadSha $commitSha)
-        Invoke-NativeChecked -FilePath "gh" -Arguments @(
-            "pr", "merge", $prUrl, "--auto", "--squash", "--match-head-commit", $commitSha
-        ) -FailureMessage "Auto-merge could not be enabled for the PR."
     }
+    $repository = Get-GitHubRepository
+    $autoMergeResult = Register-HandoffAutoMerge -Repository $repository.nameWithOwner `
+        -Number ([int]$publishedPrNumber) -ExpectedHeadSha $commitSha -ExistingPr:$existingPrMode
     $reportPath = Join-Path $repoRoot "report.md"
     if (Test-Path -LiteralPath $reportPath -PathType Leaf) {
         $report = Get-Content -Raw -Encoding utf8 -LiteralPath $reportPath
@@ -337,8 +440,11 @@ try {
     if ($existingPrMode) {
         Write-Host "Existing PR updated: $prUrl" -ForegroundColor Green
     }
-    else {
+    if ($autoMergeResult -in @("registered", "already_enabled")) {
         Write-Host "Auto-merge enabled: $prUrl" -ForegroundColor Green
+    }
+    elseif (-not $existingPrMode) {
+        throw "Auto-merge was not registered for the new pull request."
     }
     if (Test-Path -LiteralPath $reportPath -PathType Leaf) {
         Write-Host ""
