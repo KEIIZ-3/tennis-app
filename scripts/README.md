@@ -2,7 +2,7 @@
 
 ## 概要
 
-デスクトップの「Tennis-App 開発」をダブルクリックし、改善内容だけを1回入力すると、Codexが調査、実装、テスト、差分確認、ローカルreport.mdとhandoff.jsonの作成まで進めます。Codex正常終了後、親PowerShellがhandoff.jsonに基づいてコミット、push、Draft PR作成、Ready化を行います。最新head commitに対するCodexレビュー完了、未解決指摘なし、CI合格を確認してからsquash auto-mergeを登録し、Rulesetの条件成立後にGitHubがマージします。
+デスクトップの「Tennis-App 開発」をダブルクリックし、改善内容だけを1回入力すると、Codexが調査、実装、テスト、差分確認、ローカルreport.mdとhandoff.jsonの作成まで進めます。Codex正常終了後、親PowerShellがhandoff.jsonに基づいてコミット、push、Draft PR作成、Ready化を行います。mainでGitHub側品質ゲートの必須化を確認できれば、squash auto-mergeを先に予約し、GitHubが最新headのレビュー・CIとRulesetの条件を確認してマージします。必須化を確認できない場合は従来のローカル品質確認を使用します。
 
 レビュー承認後は「PRマージ」をダブルクリックしてPR番号だけを入力すると、PR検証、Ready化、merge commit、main同期まで進みます。
 
@@ -88,17 +88,17 @@ start-codex.ps1はcodex-auto.ps1を起動します。Codexが正常終了しhand
 12. Codex終了後に一時promptを削除
 13. 正常終了時だけhandoff.jsonを検証
 14. 親PowerShellが許可ファイルだけをstage・commitし、通常モードは新規PR作成、既存PRモードは同じhead branchへpush
-15. 最新head commitに対するCodexレビュー、未解決指摘、CIを共通品質ゲートで確認
+15. GitHub側の品質ゲート必須化を確認（未確認の場合は共通のローカル品質ゲートを使用）
 16. pushしたhead commitを固定してsquash auto-mergeを登録
 17. report.mdのPR情報を更新し、一時的なhandoff.jsonと.pr-body.mdを削除
 
-品質ゲートは最大15分間待機し、最新head commitに対する正式なCodexレビュー、または検証済みCodex Botが投稿した`codex-review-state:v1`サマリー（レビュー完了かつ未解決指摘なし）を完了証跡として扱います。レビュー未完了、未解決指摘、CI失敗・未完了、状態取得失敗、head commit変更のいずれかではマージせず停止します。通常公開と既存PRの手動マージは同じ判定を使用します。auto-merge登録後もRuleset「Protect main」がマージ可否を制御し、`--match-head-commit`により意図しないcommitのマージを防止します。
+GitHub側の有効なRulesetで `test` と `codex-review-gate`（GitHub Actions発行元固定）、未解決スレッドの解消必須、バイパスなしを確認できる場合のみ、Ready化後すぐにauto-mergeを予約します。PCは予約完了後に終了できます。未設定・API取得失敗時は従来のローカル品質ゲートへ戻ります。ローカル品質ゲートは最大15分間待機し、最新head commitに対する正式なCodexレビュー、または検証済みCodex Botが投稿した`codex-review-state:v1`サマリー（レビュー完了かつ未解決指摘なし）を完了証跡として扱います。レビュー未完了、未解決指摘、CI失敗・未完了、状態取得失敗、head commit変更のいずれかではマージせず停止します。既存PRの手動マージは従来の品質判定を使用します。auto-merge登録後もRuleset「Protect main」がマージ可否を制御し、`--match-head-commit`により意図しないcommitのマージを防止します。
 
 handoff.jsonの`files`には、新規・変更・削除したパスをリポジトリ相対パスで列挙します。renameはGit内部で削除と追加として表現され得るため、旧パスと新パスの両方を列挙してください。公開処理は各パスに作業ツリーの変更があることを確認し、`git add -A -- <列挙パス>`で列挙対象だけをstageします。存在しないパスは、Gitで追跡済みの削除である場合だけ許可します。stage後はrename検出を無効にした変更パス一覧をallowlistと完全一致させるため、列挙外の変更はcommitされません。
 
 diff品質の判定と閾値は`common.ps1`へ集約し、Codex終了直後のworking tree検査と公開直前のstaged diff検査で共有します。検証とstageは`Invoke-HandoffStaging`へ集約されています。統合テストは一時Gitリポジトリでworking tree品質ゲートと`publish-from-handoff.ps1 -FunctionsOnly`の本番関数を呼び出します。GitHub CLI、remote、PR、auto-mergeは統合テストの対象に含めません。
 
-既存PRモードは`-PrNumber`だけを正本とし、handoff.jsonの`publish_mode: existing_pr`、`pr_number`、`branch`との一致も検証します。push後にPRがOPENのまま同じbranchを指し、head SHAが新しいcommitへ更新されたことを確認します。既存のauto-merge設定はGitHub側に保持させ、直接mergeや不要な再登録は行いません。履歴の分岐をforce push、rebase、resetで解消することはありません。
+既存PRモードは`-PrNumber`だけを正本とし、handoff.jsonの`publish_mode: existing_pr`、`pr_number`、`branch`との一致も検証します。push後にPRがOPENのまま同じbranchを指し、head SHAが新しいcommitへ更新されたことを確認します。既存のauto-merge設定は保持します。GitHub側の必須品質ゲートを確認でき、ReadyのPRでauto-mergeが無効になっている場合だけ、最新headを固定して予約を再登録します。直接mergeは行いません。履歴の分岐をforce push、rebase、resetで解消することはありません。
 
 ## PRマージ
 
