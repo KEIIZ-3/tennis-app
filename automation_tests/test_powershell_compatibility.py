@@ -248,7 +248,7 @@ try {{
 . '{publish}' -FunctionsOnly
 $script:rules = @(
     [PSCustomObject]@{{ type = 'required_status_checks'; ruleset_source_type = 'Repository'; ruleset_source = 'owner/repo'; ruleset_id = 10; parameters = [PSCustomObject]@{{ required_status_checks = @(
-        [PSCustomObject]@{{context = 'test'}}, [PSCustomObject]@{{context = 'codex-review-gate'; integration_id = 42}}
+        [PSCustomObject]@{{context = 'test'; integration_id = 42}}, [PSCustomObject]@{{context = 'codex-review-gate'; integration_id = 42}}
     ) }} }},
     [PSCustomObject]@{{ type = 'pull_request'; ruleset_id = 10; parameters = [PSCustomObject]@{{required_review_thread_resolution = $true}} }}
 )
@@ -264,6 +264,11 @@ function Invoke-NativeChecked {{
     throw 'unexpected API call'
 }}
 if (-not (Test-HostedReviewGateEnforced -Repository 'owner/repo')) {{ throw 'valid rules rejected' }}
+$script:rules[0].parameters.required_status_checks[0].integration_id = 99
+if (Test-HostedReviewGateEnforced -Repository 'owner/repo') {{ throw 'wrong CI source accepted' }}
+$script:rules[0].parameters.required_status_checks[0].PSObject.Properties.Remove('integration_id')
+if (Test-HostedReviewGateEnforced -Repository 'owner/repo') {{ throw 'unrestricted CI source accepted' }}
+$script:rules[0].parameters.required_status_checks[0] | Add-Member -NotePropertyName integration_id -NotePropertyValue 42
 $script:rules[0].parameters.required_status_checks[1].integration_id = 99
 if (Test-HostedReviewGateEnforced -Repository 'owner/repo') {{ throw 'wrong source accepted' }}
 $script:rules[0].parameters.required_status_checks[1].integration_id = 42
