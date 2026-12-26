@@ -209,7 +209,11 @@ function Test-HostedReviewGateEnforced {
                 continue
             }
             $required = @($rule.parameters.required_status_checks)
-            $hasCI = @($required | Where-Object { $_.context -eq "test" }).Count -gt 0
+            $hasCI = @($required | Where-Object {
+                $_.context -eq "test" -and
+                $_.PSObject.Properties.Name -contains "integration_id" -and
+                $null -ne $_.integration_id -and [long]$_.integration_id -eq $appIds[0]
+            }).Count -gt 0
             $hasReviewGate = @($required | Where-Object {
                 $_.context -eq "codex-review-gate" -and
                 $_.PSObject.Properties.Name -contains "integration_id" -and
