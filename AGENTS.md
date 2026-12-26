@@ -29,7 +29,7 @@
 - publish-from-handoff.ps1はhandoff.jsonの対象ファイルだけを明示的にステージし、commit、push、Draft PR作成、Ready化、head commitを固定したsquash auto-merge登録を行う。
 - report.md、handoff.json、.pr-body.md、.codex-prompt.tmpはコミットしない。
 - .pr-body.mdとhandoff.jsonの後始末はpublish-from-handoff.ps1が行う。
-- auto-merge登録後は必須チェックtestとRulesetにマージ実行を委ね、自動化を停止する。
+- auto-merge登録後は必須チェックtestとRulesetにマージ実行を委ね、自動化を停止する。GitHub側の品質ゲートが必須化されている場合はcodex-review-gateも必須とする。
 
 ## 4. 必須確認
 
@@ -57,8 +57,8 @@
 - 改善内容の入力は1回だけとし、「改善内容を入力してください」と表示する。
 - scripts/prompts/prompt-dev.txtの{{IMPROVEMENT}}へ入力全体を埋め込み、Codexへ自動送信する。
 - 長い運用promptをユーザーへ要求しない。
-- 通常開発のPRは、最新head commitに対するCodexレビュー完了、未解決指摘なし、CI合格を確認後、publish-from-handoff.ps1でauto-mergeを登録し、Rulesetの条件成立後にGitHubへsquash mergeを委ねる。
-- 通常公開と既存PRのマージは共通の品質確認を使用し、レビュー未完了、指摘あり、取得失敗、タイムアウト時はマージせず停止する。
+- 通常開発のPRは、mainの有効な必須チェックtest・codex-review-gate（GitHub Actions発行元固定）、会話解決必須、バイパスなしを確認できる場合、publish-from-handoff.ps1でheadを固定してauto-mergeを予約し、GitHubの品質条件成立後にsquash mergeを委ねる。設定を確認できない場合は従来通り最新headのCodexレビュー完了、未解決指摘なし、CI合格を先に確認してから登録する。
+- レビュー未完了、指摘あり、CI不合格、取得失敗、タイムアウト時の直接マージは禁止する。GitHub側の品質ゲートが検証済みの場合のみPR更新後も自動マージ予約を維持・再登録できる。手動マージの品質確認は従来通りとする。
 - publish-from-handoff.ps1のcommit直前の公開前品質ゲート通過を完了条件とする。
 - CodexへGit metadata書き込み権限を要求しない。
 

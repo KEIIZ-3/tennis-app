@@ -28,7 +28,9 @@ class ExistingPullRequestWorkflowTests(unittest.TestCase):
         self.assertIn('else {\n        Sync-MainBranch', AUTO)
         self.assertIn('@("switch", "-c", $branch)', PUBLISH)
         self.assertIn('gh pr create --draft', PUBLISH)
-        self.assertIn('"pr", "merge", $prUrl, "--auto", "--squash"', PUBLISH)
+        self.assertIn("$autoMergeResult = Register-HandoffAutoMerge", PUBLISH)
+        self.assertIn('"pr", "merge", [string]$Number, "--repo", $Repository', PUBLISH)
+        self.assertIn('"--auto", "--squash", "--match-head-commit", $ExpectedHeadSha', PUBLISH)
 
     def test_pr_validation_and_head_sync_are_safe(self):
         for value in ('state -ne "OPEN"', 'headRefName,headRefOid,headRepository',

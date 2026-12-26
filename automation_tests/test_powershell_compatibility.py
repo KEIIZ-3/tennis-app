@@ -242,6 +242,104 @@ try {{
         self.assertIn("UNRESOLVED_REVIEW", result.stdout)
 
 
+    def test_hosted_review_gate_required_rules_are_verified(self):
+        publish = str(ROOT / "scripts" / "publish-from-handoff.ps1").replace("'", "''")
+        body = f"""
+. '{publish}' -FunctionsOnly
+$script:rules = @(
+    [PSCustomObject]@{{ type = 'required_status_checks'; ruleset_source_type = 'Repository'; ruleset_source = 'owner/repo'; ruleset_id = 10; parameters = [PSCustomObject]@{{ required_status_checks = @(
+        [PSCustomObject]@{{context = 'test'; integration_id = 42}}, [PSCustomObject]@{{context = 'codex-review-gate'; integration_id = 42}}
+    ) }} }},
+    [PSCustomObject]@{{ type = 'pull_request'; ruleset_id = 10; parameters = [PSCustomObject]@{{required_review_thread_resolution = $true}} }}
+)
+$script:bypass = @()
+$script:enforcement = 'active'
+$script:failure = $false
+function Invoke-NativeChecked {{
+    param($FilePath, $Arguments, $FailureMessage, [switch]$Quiet)
+    if ($script:failure) {{ throw 'unavailable' }}
+    if ($Arguments[1] -like '*/rules/branches/main*') {{ return (ConvertTo-Json -InputObject $script:rules -Depth 8 -Compress) }}
+    if ($Arguments[1] -like '*/check-runs*') {{ return '{{"check_runs":[{{"name":"test","app":{{"slug":"github-actions","id":42}}}}]}}' }}
+    if ($Arguments[1] -like '*/rulesets/10') {{ return (ConvertTo-Json -InputObject @{{enforcement=$script:enforcement;bypass_actors=$script:bypass}} -Depth 5 -Compress) }}
+    throw 'unexpected API call'
+}}
+if (-not (Test-HostedReviewGateEnforced -Repository 'owner/repo')) {{ throw 'valid rules rejected' }}
+$script:rules[0].parameters.required_status_checks[0].integration_id = 99
+if (Test-HostedReviewGateEnforced -Repository 'owner/repo') {{ throw 'wrong CI source accepted' }}
+$script:rules[0].parameters.required_status_checks[0].PSObject.Properties.Remove('integration_id')
+if (Test-HostedReviewGateEnforced -Repository 'owner/repo') {{ throw 'unrestricted CI source accepted' }}
+$script:rules[0].parameters.required_status_checks[0] | Add-Member -NotePropertyName integration_id -NotePropertyValue 42
+$script:rules[0].parameters.required_status_checks[1].integration_id = 99
+if (Test-HostedReviewGateEnforced -Repository 'owner/repo') {{ throw 'wrong source accepted' }}
+$script:rules[0].parameters.required_status_checks[1].integration_id = 42
+$script:rules[1].parameters.required_review_thread_resolution = $false
+if (Test-HostedReviewGateEnforced -Repository 'owner/repo') {{ throw 'unresolved threads allowed' }}
+$script:rules[1].parameters.required_review_thread_resolution = $true
+$script:bypass = @([PSCustomObject]@{{actor_id=1}})
+if (Test-HostedReviewGateEnforced -Repository 'owner/repo') {{ throw 'bypass accepted' }}
+$script:bypass = @()
+$script:enforcement = 'disabled'
+if (Test-HostedReviewGateEnforced -Repository 'owner/repo') {{ throw 'disabled rules accepted' }}
+$script:enforcement = 'active'
+$script:failure = $true
+if (Test-HostedReviewGateEnforced -Repository 'owner/repo') {{ throw 'unavailable rules accepted' }}
+Write-Output 'RULES_OK'
+"""
+        result = self.run_script(body)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("RULES_OK", result.stdout)
+
+    def test_auto_merge_waits_locally_unless_remote_enforcement_is_verified(self):
+        publish = str(ROOT / "scripts" / "publish-from-handoff.ps1").replace("'", "''")
+        body = f"""
+. '{publish}' -FunctionsOnly
+$script:hosted = $true
+$script:waited = 0
+$script:merged = 0
+$script:actualHead = 'head'
+$script:draft = $false
+$script:already = $false
+function Test-HostedReviewGateEnforced {{ param($Repository) return $script:hosted }}
+function Wait-PullRequestQualityGate {{ param($Number, $Repository, $ExpectedHeadSha) $script:waited++ }}
+function Invoke-NativeChecked {{
+    param($FilePath, $Arguments, $FailureMessage, [switch]$Quiet)
+    if ($Arguments[1] -eq 'view') {{
+        $request = if ($script:already) {{ @{{mergeMethod='SQUASH'}} }} else {{ $null }}
+        return (ConvertTo-Json -InputObject @{{state='OPEN';isDraft=$script:draft;baseRefName='main';headRefOid=$script:actualHead;autoMergeRequest=$request}} -Compress)
+    }}
+    if ($Arguments[1] -eq 'merge') {{
+        if ($Arguments -notcontains '--auto' -or $Arguments -notcontains '--squash' -or
+            $Arguments -notcontains '--match-head-commit' -or $Arguments[-1] -ne 'head' -or
+            $Arguments -contains '--admin') {{ throw 'unsafe merge arguments' }}
+        $script:merged++
+        return
+    }}
+    throw 'unexpected call'
+}}
+if ((Register-HandoffAutoMerge -Repository 'owner/repo' -Number 1 -ExpectedHeadSha 'head') -ne 'registered') {{ throw 'not registered' }}
+if ($script:waited -ne 0 -or $script:merged -ne 1) {{ throw 'hosted gate waited locally' }}
+$script:hosted = $false
+if ((Register-HandoffAutoMerge -Repository 'owner/repo' -Number 1 -ExpectedHeadSha 'head') -ne 'registered') {{ throw 'local fallback failed' }}
+if ($script:waited -ne 1 -or $script:merged -ne 2) {{ throw 'fallback skipped quality gate' }}
+if ((Register-HandoffAutoMerge -Repository 'owner/repo' -Number 1 -ExpectedHeadSha 'head' -ExistingPr) -ne 'not_requested') {{ throw 'existing local PR changed' }}
+$script:hosted = $true
+$script:already = $true
+if ((Register-HandoffAutoMerge -Repository 'owner/repo' -Number 1 -ExpectedHeadSha 'head' -ExistingPr) -ne 'already_enabled') {{ throw 'existing reservation not preserved' }}
+$script:already = $false
+$script:draft = $true
+if ((Register-HandoffAutoMerge -Repository 'owner/repo' -Number 1 -ExpectedHeadSha 'head' -ExistingPr) -ne 'not_requested') {{ throw 'draft PR reserved' }}
+$script:draft = $false
+$script:actualHead = 'different'
+$rejected = $false
+try {{ Register-HandoffAutoMerge -Repository 'owner/repo' -Number 1 -ExpectedHeadSha 'head' }} catch {{ $rejected = $true }}
+if (-not $rejected -or $script:merged -ne 2) {{ throw 'changed head accepted' }}
+Write-Output 'REGISTRATION_OK'
+"""
+        result = self.run_script(body)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("REGISTRATION_OK", result.stdout)
+
+
 @unittest.skipUnless(WINDOWS_POWERSHELL, "Windows PowerShell 5.1 is required")
 class WindowsPowerShell51Tests(unittest.TestCase):
     def test_windows_powershell_51_parses_all_scripts(self):

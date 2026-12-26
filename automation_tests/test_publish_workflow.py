@@ -16,11 +16,14 @@ class PublishWorkflowTests(unittest.TestCase):
     def test_pr_is_created_as_draft_then_marked_ready(self):
         create = self.text.index("gh pr create --draft")
         ready = self.text.index('@("pr", "ready", $prUrl)')
-        quality = self.text.index("Wait-PullRequestQualityGate")
-        merge = self.text.index('"pr", "merge", $prUrl')
+        register = self.text.index("$autoMergeResult = Register-HandoffAutoMerge", ready)
         self.assertLess(create, ready)
-        self.assertLess(ready, quality)
+        self.assertLess(ready, register)
+        helper = self.text[self.text.index("function Register-HandoffAutoMerge"):create]
+        quality = helper.index("Wait-PullRequestQualityGate")
+        merge = helper.index('"pr", "merge", [string]$Number')
         self.assertLess(quality, merge)
+        self.assertIn("if (-not $hosted)", helper)
 
     def test_quality_gate_requires_current_codex_review_ci_and_no_findings(self):
         required = (
@@ -38,7 +41,8 @@ class PublishWorkflowTests(unittest.TestCase):
 
     def test_auto_merge_is_squashed_and_pinned_to_pushed_head(self):
         self.assertIn('git rev-parse HEAD', self.text)
-        self.assertIn('"--auto", "--squash", "--match-head-commit", $commitSha', self.text)
+        self.assertIn("-ExpectedHeadSha $commitSha -ExistingPr:$existingPrMode", self.text)
+        self.assertIn('"--auto", "--squash", "--match-head-commit", $ExpectedHeadSha', self.text)
 
     def test_existing_handoff_and_staging_safety_checks_remain(self):
         required = (
