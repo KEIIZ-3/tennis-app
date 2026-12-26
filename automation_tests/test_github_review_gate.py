@@ -62,6 +62,25 @@ class ReviewGateTests(unittest.TestCase):
         pr["comments"]["nodes"].append(comment(unresolved=True))
         self.assert_state(pr, "failure")
 
+    def test_formal_change_request_overrides_clean_summary(self):
+        for author in (BOT, {"login": "reviewer", "__typename": "User"}):
+            with self.subTest(author=author):
+                pr = ready_pr()
+                pr["reviews"]["nodes"] = [{
+                    "author": author, "commit": {"oid": SHA}, "state": "CHANGES_REQUESTED",
+                }]
+                self.assert_state(pr, "failure")
+                # No clean summary must not allow a change request either.
+                pr["comments"]["nodes"] = []
+                self.assert_state(pr, "failure")
+
+    def test_dismissed_change_request_does_not_block_clean_summary(self):
+        pr = ready_pr()
+        pr["reviews"]["nodes"] = [{
+            "author": BOT, "commit": {"oid": SHA}, "state": "DISMISSED",
+        }]
+        self.assert_state(pr, "success")
+
     def test_page_incomplete_or_malformed_blocks(self):
         for field in ("reviews", "comments", "reviewThreads"):
             pr = ready_pr()
