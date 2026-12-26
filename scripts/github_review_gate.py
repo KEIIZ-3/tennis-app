@@ -84,6 +84,17 @@ def review_decision(pr, sha, repository):
     if any(t.get("isResolved") is not True for t in threads):
         return "failure", "Unresolved review thread"
 
+    # GitHub can report a null aggregate reviewDecision when formal reviews
+    # are not required. A current-head change request must win over a clean
+    # Codex summary, regardless of whether its author is a human or a bot.
+    current_reviews = [
+        r for r in reviews
+        if isinstance(r.get("commit"), dict)
+        and r["commit"].get("oid") == sha
+    ]
+    if any(r.get("state") == "CHANGES_REQUESTED" for r in current_reviews):
+        return "failure", "Formal changes requested"
+
     matching = []
     for comment in comments:
         if not trusted_author(comment.get("author")):
@@ -116,16 +127,11 @@ def review_decision(pr, sha, repository):
             return "success", "Current Codex review passed"
         return "pending", "Current Codex review pending"
 
-    # Preserve the existing formal-review path for a current, non-dismissed
-    # review from the verified Codex bot, but reject any change request.
+    # Preserve the existing formal-review fallback for a current Codex review.
+    # Change requests have already been rejected before either success path.
     current = [
-        r for r in reviews
-        if trusted_author(r.get("author"))
-        and isinstance(r.get("commit"), dict)
-        and r["commit"].get("oid") == sha
+        r for r in current_reviews if trusted_author(r.get("author"))
     ]
-    if any(r.get("state") == "CHANGES_REQUESTED" for r in current):
-        return "failure", "Codex changes requested"
     if any(r.get("state") in ("APPROVED", "COMMENTED") for r in current):
         return "success", "Current formal Codex review passed"
     return "pending", "Awaiting current Codex review"
